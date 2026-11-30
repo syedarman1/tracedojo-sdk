@@ -10,6 +10,7 @@ the recorded evidence, so a report accepted here is accepted by the dashboard.
 
 from __future__ import annotations
 
+import copy
 import re
 from datetime import datetime
 from typing import Any, Callable
@@ -327,8 +328,8 @@ def parse_check(value: object) -> dict[str, Any]:
             "tools": _array(data["tools"], 2, 20, _name),
         }
     if kind == "equals":
-        data = _strict(value, base + ("path", "expected"), ("source",))
-        return {
+        data = _strict(value, base + ("path", "expected"), ("source", "except"))
+        check = {
             "id": _name(data["id"]),
             "label": _text(data["label"]),
             "type": kind,
@@ -336,6 +337,9 @@ def parse_check(value: object) -> dict[str, Any]:
             "path": _pointer(data["path"]),
             "expected": _json(data["expected"]),
         }
+        if "except" in data:
+            check["except"] = _array(data["except"], 1, 20, _field_pointer)
+        return check
     if kind == "count":
         data = _strict(value, base + ("path", "expected"))
         return {
@@ -372,6 +376,25 @@ def parse_check(value: object) -> dict[str, Any]:
             "tools": _array(data["tools"], 1, 50, _name),
         }
     return _fail()
+
+
+def _field_pointer(value: object) -> str:
+    pointer = _pointer(value)
+    return pointer if pointer else _fail("Name a field to leave out.")
+
+
+def _without(value: Any, pointers: list[str] | None) -> Any:
+    """A copy of value without the object fields at these pointers. Port of without()."""
+    if value is _MISSING or not pointers:
+        return value
+    result = copy.deepcopy(value)
+    for pointer in pointers:
+        split = pointer.rindex("/")
+        found, parent = _at(result, pointer[:split])
+        key = pointer[split + 1 :].replace("~1", "/").replace("~0", "~")
+        if found and isinstance(parent, dict):
+            parent.pop(key, None)
+    return result
 
 
 def _phrase(value: object) -> str:
@@ -737,14 +760,15 @@ def evaluate_checks(
         from_completion = kind == "equals" and check["source"] == "completion"
         prior_found, prior = _at(initial, check["path"])
         found, observed = _at(completion if from_completion else final, check["path"])
+        ignored = check.get("except") if kind == "equals" else None
         if kind == "unchanged":
             expected_value = prior if prior_found else _MISSING
         else:
-            expected_value = check["expected"]
+            expected_value = _without(check["expected"], ignored)
         if kind == "count":
             actual = len(observed) if found and isinstance(observed, list) else _MISSING
         else:
-            actual = observed if found else _MISSING
+            actual = _without(observed, ignored) if found else _MISSING
         passed = (
             found
             and actual is not _MISSING

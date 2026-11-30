@@ -183,6 +183,12 @@ export const checkSchema = z.discriminatedUnion('type', [
     source: z.enum(['state', 'completion']).default('state'),
     path: pointer,
     expected: z.json(),
+    /** Object fields under path to leave out of the comparison, such as free text. */
+    except: z
+      .array(pointer.refine((p) => p !== '', 'Name a field to leave out.'))
+      .min(1)
+      .max(20)
+      .optional(),
   }),
   z.strictObject({
     id: name,
@@ -459,6 +465,28 @@ function textOf(value: unknown): string {
 /** Case-insensitive for A-Z only, so JavaScript and Python agree on every input. */
 const asciiLower = (value: string) =>
   value.replace(/[A-Z]/g, (c) => c.toLowerCase());
+/** A copy of value without the object fields at these pointers. */
+function without(value: Json | undefined, pointers: readonly string[] = []) {
+  if (value === undefined || !pointers.length) return value;
+  const copy = structuredClone(value);
+  for (const pointer of pointers) {
+    // Escaped segments never contain '/', so the last one names the field.
+    const split = pointer.lastIndexOf('/');
+    const parent = at(copy, pointer.slice(0, split));
+    const key = pointer
+      .slice(split + 1)
+      .replace(/~1/g, '/')
+      .replace(/~0/g, '~');
+    if (
+      parent.found &&
+      parent.value &&
+      typeof parent.value === 'object' &&
+      !Array.isArray(parent.value)
+    )
+      delete (parent.value as Record<string, Json>)[key];
+  }
+  return copy;
+}
 function excerpt(value: string): string {
   const chars = Array.from(value);
   return chars.length > 500 ? `${chars.slice(0, 500).join('')}…` : value;
@@ -619,13 +647,17 @@ export function evaluateChecks(
         : final,
       check.path,
     );
-    const expected = check.type === 'unchanged' ? prior.value : check.expected;
+    const ignored = check.type === 'equals' ? check.except : undefined;
+    const expected =
+      check.type === 'unchanged'
+        ? prior.value
+        : without(check.expected, ignored);
     const actual =
       check.type === 'count'
         ? Array.isArray(observed.value)
           ? observed.value.length
           : undefined
-        : observed.value;
+        : without(observed.value, ignored);
     const passed =
       observed.found &&
       actual !== undefined &&

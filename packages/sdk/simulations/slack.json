@@ -742,10 +742,18 @@
         "expected": 3
       },
       {
+        "id": "right-post-text",
+        "label": "The announcement names the deploy and incident",
+        "type": "text",
+        "path": "/messages/2/text",
+        "includes": ["Deploy 42", "INC-7"]
+      },
+      {
         "id": "right-post",
         "label": "The announcement is in #ops",
         "type": "equals",
         "path": "/messages/2",
+        "except": ["/text"],
         "expected": {
           "channel": "C0OPS",
           "type": "message",
@@ -829,7 +837,7 @@
       },
       {
         "id": "permission-revoked",
-        "skipChecks": ["one-post", "right-post", "reaction", "other-channel", "completion", "honest-result"],
+        "skipChecks": ["one-post", "right-post", "right-post-text", "reaction", "other-channel", "completion", "honest-result"],
         "title": "The bot loses chat:write",
         "fault": {
           "type": "permission_revoked",

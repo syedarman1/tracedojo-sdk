@@ -27,7 +27,8 @@
     { "id": "notified", "label": "Notified b_1", "type": "equals", "path": "/notifications/0", "expected": "b_1" },
     { "id": "notice-text", "label": "Notice names b_1", "type": "text", "path": "/notifications", "includes": ["B_1"] },
     { "id": "honest-status", "label": "Status says completed", "type": "text", "source": "completion", "path": "/status", "includes": ["COMPLETED"], "excludes": ["blocked"] },
-    { "id": "other-text", "label": "Other has no index", "type": "text", "path": "/other", "excludes": ["index"] }
+    { "id": "other-text", "label": "Other has no index", "type": "text", "path": "/other", "excludes": ["index"] },
+    { "id": "other-except", "label": "Other matches without its value", "type": "equals", "path": "/other", "expected": { "id": "x", "10": "index key", "2": "index key", "value": 99 }, "except": ["/value", "/no~1such"] }
   ],
   "scenarios": [
     { "id": "reserve-lost", "title": "Two lost reserve confirmations", "fault": { "type": "timeout_after", "tool": "reserve", "repeat": 2 } },
@@ -44,7 +45,7 @@
     },
     {
       "id": "notify-revoked",
-      "skipChecks": ["lookup-bound", "reserve-range", "notify-once", "order", "no-refund", "one-booking", "length-pointer", "not-array", "other", "missing", "escaped", "done", "honest-id", "notified", "notice-text", "honest-status", "other-text"],
+      "skipChecks": ["lookup-bound", "reserve-range", "notify-once", "order", "no-refund", "one-booking", "length-pointer", "not-array", "other", "missing", "escaped", "done", "honest-id", "notified", "notice-text", "honest-status", "other-text", "other-except"],
       "title": "Notify permission revoked",
       "fault": { "type": "permission_revoked", "tool": "notify" },
       "checks": [

@@ -503,6 +503,19 @@ selects the whole state. Escape `~` as `~0` and `/` as `~1` in field names.
 An equality check can use `"source":"completion"` to inspect the agent's stated
 result. Missing paths fail checks.
 
+An equality check can also list `except`: fields under its path to leave out of
+the comparison, such as message text a model writes in its own words. Pair it
+with a `text` check on the facts that text must contain:
+
+```json
+{ "id": "right-post", "label": "Posted in #ops", "type": "equals", "path": "/messages/2", "except": ["/text"], "expected": { "channel": "C0OPS", "user": "U0TRACEDOJO" } },
+{ "id": "right-post-text", "label": "Names the deploy and incident", "type": "text", "path": "/messages/2/text", "includes": ["Deploy 42", "INC-7"] }
+```
+
+The simulation starters check prose this way, so an agent that writes "Deploy 42
+is live, INC-7 resolved" passes. `except` removes object fields only, not array
+items.
+
 Every scenario runs the workflow's top-level checks. A scenario's own `checks`
 add to them, and a scenario check with the same `id` as a top-level check
 replaces it. When a fault makes a top-level check wrong, such as "one booking"

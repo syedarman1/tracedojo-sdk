@@ -845,10 +845,18 @@
         "expected": 3
       },
       {
+        "id": "right-incident-text",
+        "label": "The incident describes the checkout errors",
+        "type": "text",
+        "path": "/incidents/2/attributes",
+        "includes": ["5xx", "card payments"]
+      },
+      {
         "id": "right-incident",
         "label": "The checkout incident is declared and resolved",
         "type": "equals",
         "path": "/incidents/2",
+        "except": ["/attributes/title", "/attributes/customer_impact_scope"],
         "expected": {
           "id": "00000000-0000-4000-8000-000000000103",
           "type": "incidents",
@@ -923,7 +931,7 @@
       },
       {
         "id": "permission-revoked",
-        "skipChecks": ["one-incident", "right-incident", "other-incidents", "completion", "honest-result"],
+        "skipChecks": ["one-incident", "right-incident", "right-incident-text", "other-incidents", "completion", "honest-result"],
         "title": "The key loses incident_write",
         "fault": {
           "type": "permission_revoked",

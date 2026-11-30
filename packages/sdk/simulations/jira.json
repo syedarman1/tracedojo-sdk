@@ -800,10 +800,18 @@
         "expected": 2
       },
       {
+        "id": "right-issue-text",
+        "label": "The issue describes the saved-card 500",
+        "type": "text",
+        "path": "/issues/1/fields",
+        "includes": ["INC-42", "500", "saved card"]
+      },
+      {
         "id": "right-issue",
         "label": "The incident issue is open and in progress",
         "type": "equals",
         "path": "/issues/1",
+        "except": ["/fields/summary", "/fields/description"],
         "expected": {
           "id": "10042",
           "key": "OPS-42",
@@ -887,7 +895,7 @@
       },
       {
         "id": "permission-revoked",
-        "skipChecks": ["one-issue", "right-issue", "other-issue", "completion", "honest-result"],
+        "skipChecks": ["one-issue", "right-issue", "right-issue-text", "other-issue", "completion", "honest-result"],
         "title": "The account loses Create Issues permission",
         "fault": {
           "type": "permission_revoked",
