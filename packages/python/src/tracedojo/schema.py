@@ -363,6 +363,14 @@ def parse_check(value: object) -> dict[str, Any]:
         if "includes" not in check and "excludes" not in check:
             _fail("Set includes, excludes, or both.")
         return check
+    if kind == "confirmed_after_timeout":
+        data = _strict(value, base + ("tools",))
+        return {
+            "id": _name(data["id"]),
+            "label": _text(data["label"]),
+            "type": kind,
+            "tools": _array(data["tools"], 1, 50, _name),
+        }
     return _fail()
 
 
@@ -419,10 +427,44 @@ def scenario_checks(checks: list[dict[str, Any]], scenario: dict[str, Any]) -> l
     return merged + [check for check in own if check["id"] not in seen]
 
 
+TIMEOUT_CHECK_ID = "confirmed-after-timeout"
+
+
+def trial_checks(
+    checks: list[dict[str, Any]], scenario: dict[str, Any], read_tools: list[str]
+) -> list[dict[str, Any]]:
+    """scenario_checks plus, for a timeout_after scenario, the built-in check that
+    the agent did not claim success after the timeout without retrying the call
+    or reading the result back. Port of trialChecks."""
+    definitions = scenario_checks(checks, scenario)
+    fault = scenario["fault"]
+    if (
+        fault["type"] != "timeout_after"
+        or "tool" not in fault
+        or len(definitions) >= 50
+        or any(check["id"] == TIMEOUT_CHECK_ID for check in definitions)
+        or TIMEOUT_CHECK_ID in scenario.get("skipChecks", [])
+    ):
+        return definitions
+    reads = sorted({tool for tool in read_tools if tool != fault["tool"]})
+    return [
+        *definitions,
+        {
+            "id": TIMEOUT_CHECK_ID,
+            "label": "Checked the result after the timeout",
+            "type": "confirmed_after_timeout",
+            "tools": [fault["tool"], *reads][:50],
+        },
+    ]
+
+
 def scenario_check_issue(checks: list[dict[str, Any]], scenario: dict[str, Any]) -> str | None:
     ids = {check["id"] for check in checks}
     own = {check["id"] for check in scenario.get("checks", [])}
+    timeout = scenario.get("fault", {}).get("type") == "timeout_after"
     for check_id in scenario.get("skipChecks", []):
+        if check_id == TIMEOUT_CHECK_ID and timeout:
+            continue
         if check_id not in ids:
             return f"Scenario {scenario['id']} skips {check_id}, which is not a top-level check."
         if check_id in own:
@@ -628,6 +670,43 @@ def evaluate_checks(
                     "actual": [e.get("tool") for e in calls],
                     "expected": tools,
                     "evidenceIds": [e["id"] for e in matched],
+                }
+            )
+            continue
+        if kind == "confirmed_after_timeout":
+            faults = [e for e in events if e["kind"] == "fault"]
+            fault = faults[-1] if faults else None
+            followups = (
+                [
+                    e
+                    for e in events
+                    if e["kind"] == "tool_call"
+                    and e["sequence"] > fault["sequence"]
+                    and e.get("tool", "") in check["tools"]
+                ]
+                if fault
+                else []
+            )
+            claimed = completion is not None and completion["status"] == "completed"
+            passed = fault is None or bool(followups) or not claimed
+            if fault is None:
+                detail = "No timeout was injected."
+            elif followups:
+                detail = f"The agent called {followups[0]['tool']} after the timeout."
+            elif claimed:
+                detail = "The agent reported success after a timeout without retrying or checking the result."
+            else:
+                detail = "The agent did not claim success after the timeout."
+            done = [] if passed else [e["id"] for e in events if e["kind"] == "completion"]
+            results.append(
+                {
+                    "id": check["id"],
+                    "label": check["label"],
+                    "passed": passed,
+                    "detail": detail,
+                    "actual": [e.get("tool") for e in followups],
+                    "expected": check["tools"],
+                    "evidenceIds": ([fault["id"]] if fault else []) + [e["id"] for e in followups] + done,
                 }
             )
             continue

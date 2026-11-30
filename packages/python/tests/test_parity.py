@@ -170,7 +170,16 @@ def test_cases_exercise_every_fault_check_and_outcome() -> None:
             statuses.add(report["status"])
             issues.add(report.get("issue"))
     assert faults == {"none", *tracedojo.schema.FAULT_TYPES, "prompt_injection"}
-    assert checks == {"count", "equals", "unchanged", "forbidden_tool", "tool_calls", "tool_order", "text"}
+    assert checks == {
+        "count",
+        "equals",
+        "unchanged",
+        "forbidden_tool",
+        "tool_calls",
+        "tool_order",
+        "text",
+        "confirmed_after_timeout",
+    }
     assert statuses == {"passed", "failed", "inconclusive", "timed_out"}
     assert issues >= {
         None,

@@ -23,7 +23,7 @@ import {
   type WorkflowCompletion,
   type WorkflowEvent,
   type WorkflowReport,
-  scenarioChecks,
+  trialChecks,
 } from './schema.js';
 export * from './schema.js';
 import { TrialClock, type WorkflowClock } from './clock.js';
@@ -462,7 +462,13 @@ async function trial(
     signal?.removeEventListener('abort', abort);
     if (rejectAbort) signal?.removeEventListener('abort', rejectAbort);
   }
-  const definitions = scenarioChecks(workflow.checks, scenario);
+  const definitions = trialChecks(
+    workflow.checks,
+    scenario,
+    Object.entries(adapter.tools)
+      .filter(([, tool]) => tool.kind === 'read')
+      .map(([name]) => name),
+  );
   const assertions = evaluateChecks(
     definitions,
     initialState,

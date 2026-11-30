@@ -19,7 +19,9 @@ from .runner import (
 )
 from .schema import (
     SchemaError,
+    TIMEOUT_CHECK_ID,
     evaluate_checks,
+    trial_checks,
     is_model_fault,
     parse_batch,
     parse_report,
@@ -45,7 +47,9 @@ __all__ = [
     "WorkflowContext",
     "bounded_json",
     "dumps",
+    "TIMEOUT_CHECK_ID",
     "evaluate_checks",
+    "trial_checks",
     "is_model_fault",
     "loads",
     "parse_batch",

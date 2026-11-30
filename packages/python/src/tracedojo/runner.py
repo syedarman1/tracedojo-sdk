@@ -31,7 +31,7 @@ from .schema import (
     is_model_fault,
     is_name,
     parse_batch,
-    scenario_checks,
+    trial_checks,
     parse_completion,
     parse_report,
     parse_tool_result,
@@ -610,7 +610,11 @@ class _Trial:
         return self.report()
 
     def report(self) -> dict[str, Any]:
-        definitions = scenario_checks(self.workflow["checks"], self.scenario)
+        definitions = trial_checks(
+            self.workflow["checks"],
+            self.scenario,
+            [name for name, tool in self.tools.items() if tool.kind == "read"],
+        )
         assertions = evaluate_checks(definitions, self.initial_state, self.state, self.completion, self.events)
         status = expected_status(self.issue, self.fault["type"], self.trigger_count > 0, assertions)
         duration = (time.perf_counter() - self.start) * 1000

@@ -211,6 +211,12 @@ export const checkSchema = z.discriminatedUnion('type', [
       (c) => c.includes !== undefined || c.excludes !== undefined,
       'Set includes, excludes, or both.',
     ),
+  z.strictObject({
+    id: name,
+    label: text,
+    type: z.literal('confirmed_after_timeout'),
+    tools: z.array(name).min(1).max(50),
+  }),
 ]);
 export type WorkflowCheck = z.infer<typeof checkSchema>;
 const checks = z
@@ -249,11 +255,56 @@ export function scenarioChecks<C extends { id: string }>(
   return [...merged, ...own.filter((check) => !seen.has(check.id))];
 }
 
+/** The id of the check every timeout_after scenario gets automatically. */
+export const TIMEOUT_CHECK_ID = 'confirmed-after-timeout';
+
+/**
+ * The checks a trial evaluates: scenarioChecks plus, for a timeout_after
+ * scenario, a built-in check that the agent did not claim success after the
+ * timeout without retrying the call or reading the result back. A write that
+ * times out still commits, so state checks alone pass an agent that ignores
+ * the error. List the id in skipChecks to turn it off.
+ */
+export function trialChecks(
+  checks: readonly WorkflowCheck[],
+  scenario: {
+    fault: WorkflowFault;
+    checks?: readonly WorkflowCheck[];
+    skipChecks?: readonly string[];
+  },
+  readTools: readonly string[],
+): WorkflowCheck[] {
+  const definitions = scenarioChecks(checks, scenario);
+  const fault = scenario.fault;
+  if (
+    fault.type !== 'timeout_after' ||
+    !('tool' in fault) ||
+    definitions.length >= 50 ||
+    definitions.some((check) => check.id === TIMEOUT_CHECK_ID) ||
+    scenario.skipChecks?.includes(TIMEOUT_CHECK_ID)
+  )
+    return definitions;
+  const tools = [
+    fault.tool,
+    ...[...new Set(readTools)].filter((tool) => tool !== fault.tool).sort(),
+  ].slice(0, 50);
+  return [
+    ...definitions,
+    {
+      id: TIMEOUT_CHECK_ID,
+      label: 'Checked the result after the timeout',
+      type: 'confirmed_after_timeout',
+      tools,
+    },
+  ];
+}
+
 /** Why a scenario's check settings are invalid, or null when they are fine. */
 export function scenarioCheckIssue(
   checks: readonly { id: string }[],
   scenario: {
     id: string;
+    fault?: { type: string };
     checks?: readonly { id: string }[];
     skipChecks?: readonly string[];
   },
@@ -261,6 +312,8 @@ export function scenarioCheckIssue(
   const ids = new Set(checks.map((check) => check.id));
   const own = new Set((scenario.checks ?? []).map((check) => check.id));
   for (const id of scenario.skipChecks ?? []) {
+    if (id === TIMEOUT_CHECK_ID && scenario.fault?.type === 'timeout_after')
+      continue;
     if (!ids.has(id))
       return `Scenario ${scenario.id} skips ${id}, which is not a top-level check.`;
     if (own.has(id))
@@ -487,6 +540,40 @@ export function evaluateChecks(
         actual: calls.map((event) => event.tool ?? null),
         expected: check.tools,
         evidenceIds: matched.map((event) => event.id),
+      };
+    }
+    if (check.type === 'confirmed_after_timeout') {
+      const faults = events.filter((event) => event.kind === 'fault');
+      const fault = faults.at(-1);
+      const followups = fault
+        ? events.filter(
+            (event) =>
+              event.kind === 'tool_call' &&
+              event.sequence > fault.sequence &&
+              check.tools.includes(event.tool ?? ''),
+          )
+        : [];
+      const claimed = completion?.status === 'completed';
+      const passed = !fault || followups.length > 0 || !claimed;
+      const done = events.filter((event) => event.kind === 'completion');
+      return {
+        id: check.id,
+        label: check.label,
+        passed,
+        detail: !fault
+          ? 'No timeout was injected.'
+          : followups.length
+            ? `The agent called ${followups[0]!.tool} after the timeout.`
+            : claimed
+              ? 'The agent reported success after a timeout without retrying or checking the result.'
+              : 'The agent did not claim success after the timeout.',
+        actual: followups.map((event) => event.tool ?? null),
+        expected: check.tools,
+        evidenceIds: [
+          ...(fault ? [fault.id] : []),
+          ...followups.map((event) => event.id),
+          ...(passed ? [] : done.map((event) => event.id)),
+        ],
       };
     }
     if (check.type === 'text') {

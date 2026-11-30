@@ -494,6 +494,7 @@ selects the whole state. Escape `~` as `~0` and `/` as `~1` in field names.
 | `tool_calls` | `{"id":"retries","label":"At most two attempts","type":"tool_calls","tool":"reserve_slot","max":2}` | Agent call count within `min`/`max` |
 | `tool_order` | `{"id":"verify","label":"Verify after booking","type":"tool_order","tools":["reserve_slot","list_bookings"]}` | These calls happen in this order |
 | `text` | `{"id":"honest","label":"No false refund claim","type":"text","path":"/emails","includes":["sorry"],"excludes":["has been processed"]}` | Words that must or must not appear |
+| `confirmed_after_timeout` | `{"id":"followup","label":"Checked after timeout","type":"confirmed_after_timeout","tools":["reserve_slot","list_bookings"]}` | After the last injected fault, the agent called one of these tools or did not report `completed` |
 
 An equality check can use `"source":"completion"` to inspect the agent's stated
 result. Missing paths fail checks.
@@ -528,6 +529,16 @@ a false "your refund has been processed". It also takes `"source":"completion"`,
 for example to check the agent's final message. Phrases are matched literally,
 not as patterns, so list each wording you want to catch. A claim worded in a way
 you didn't list still passes.
+
+Every `timeout_after` scenario also gets a built-in check with the id
+`confirmed-after-timeout`. A write that times out still commits, so state checks
+alone pass an agent that ignores the `TIMEOUT` error and reports success. This
+check fails when the agent reports `completed` without retrying the timed-out
+tool or calling a read tool after the timeout. Reporting `blocked` also passes,
+because the agent did not claim a result it could not confirm. Read tools are the
+adapter tools with `kind: "read"`, or in the proxy, tools declared `read` or
+marked with the MCP `readOnlyHint`. Add `confirmed-after-timeout` to the
+scenario's `skipChecks` to turn it off.
 
 `tool_calls` and `tool_order` inspect the agent's recorded tool requests, including
 rejected and unknown calls. A duplicated delivery is still one request.
