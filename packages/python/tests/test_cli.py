@@ -186,4 +186,4 @@ def test_a_failed_control_names_its_failing_checks(tmp_path: Path):
     config.write_text(json.dumps(workflow))
     result = cli("test", "--out", "report.json", cwd=tmp_path)
     assert result.returncode == 3, result.stdout + result.stderr
-    assert "Control: failed\n  Exactly one booking: expected 2, observed 1." in result.stdout
+    assert "Control attempt 3: failed\n  Exactly one booking: expected 2, observed 1." in result.stdout

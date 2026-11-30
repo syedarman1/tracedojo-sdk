@@ -68,7 +68,11 @@ covers the Python API and the LangGraph adapter.
 ## Run, break, and fix the example
 
 The starter is deterministic and makes no paid calls. A no-fault control must
-pass before fault trials begin. Five scenarios test lost confirmation, timeout
+pass before fault trials begin. A control that fails is run again, up to three
+attempts in all, so one stochastic miss from a model-driven agent does not skip
+every fault trial. The failed attempts are saved in the batch's
+`failedControls` and still fail the run with exit code 1, because the agent did
+not reliably complete the task without faults. Five scenarios test lost confirmation, timeout
 before execution, service unavailability, malformed response, and revoked access.
 
 1. Run the starter. Expect a passing control and five passing fault trials.
@@ -169,8 +173,8 @@ npx --no-install tracedojo proxy --config dojo/proxy.json --out .tracedojo/proxy
 ```
 
 Each trial runs `state.reset`, reads the starting state with `state.probe`, starts
-the agent command, and waits for it to exit. The no-fault control runs first;
-fault trials are skipped if it fails, and an unreached fault is inconclusive
+the agent command, and waits for it to exit. The no-fault control runs first,
+with the same three attempts; fault trials are skipped if it never passes, and an unreached fault is inconclusive
 without stopping the remaining scenarios, exactly as with `test`. `--trials`, `--summary`, and `--commit` work as they do
 for `test`. If a reset does not restore the control's starting state, the
 remaining trials are skipped instead of compared under different conditions.

@@ -24,7 +24,7 @@ def parse_workflow_reports(value: Any) -> list[dict[str, Any]]:
             reports = [parse_report(value)]
         except SchemaError:
             batch = parse_batch(value)
-            reports = [batch["baseline"], *batch["runs"]]
+            reports = [*batch.get("failedControls", []), batch["baseline"], *batch["runs"]]
     normalized = []
     for report in reports:
         data = {k: v for k, v in report.items() if k != "origin"}

@@ -992,13 +992,15 @@ def _check_report_consistency(report: dict[str, Any]) -> None:
 
 def parse_batch(value: object) -> dict[str, Any]:
     """Validate a workflow-batch/1 file (no-fault control plus fault trials)."""
-    data = _strict(value, ("schemaVersion", "baseline", "runs", "planned"), ("skippedReason",))
+    data = _strict(value, ("schemaVersion", "baseline", "runs", "planned"), ("failedControls", "skippedReason"))
     batch: dict[str, Any] = {
         "schemaVersion": _literal(data["schemaVersion"], "workflow-batch/1"),
         "baseline": parse_report(data["baseline"]),
-        "runs": _array(data["runs"], 0, 200, parse_report),
-        "planned": _int(data["planned"], 1, 200),
     }
+    if "failedControls" in data:
+        batch["failedControls"] = _array(data["failedControls"], 1, 2, parse_report)
+    batch["runs"] = _array(data["runs"], 0, 200, parse_report)
+    batch["planned"] = _int(data["planned"], 1, 200)
     if "skippedReason" in data:
         batch["skippedReason"] = _text(data["skippedReason"])
     base = batch["baseline"]
@@ -1009,21 +1011,29 @@ def parse_batch(value: object) -> dict[str, Any]:
         return stable_json([clock["startMs"], clock["maxTimeMs"]] if clock else None)
 
     execution = base.get("execution")
+    failed_controls = batch.get("failedControls", [])
+
+    def same_conditions(r: dict[str, Any]) -> bool:
+        return (
+            r["suiteFingerprint"] == base["suiteFingerprint"]
+            and stable_json(r.get("execution")) == stable_json(execution)
+            and stable_json(r["agent"]) == stable_json(base["agent"])
+            and clock_key(r) == clock_key(base)
+        )
+
+    ids = [base["id"], *(r["id"] for r in failed_controls), *(r["id"] for r in runs)]
     if (
         base["scenario"]["fault"]["type"] != "none"
         or (execution and batch["planned"] != len(execution["scenarioIds"]) * execution["trialsPerScenario"])
         or len(runs) > batch["planned"]
         or (len(runs) < batch["planned"] and "skippedReason" not in batch)
         or (base["status"] != "passed" and runs)
+        or any(not same_conditions(r) or r["scenario"]["fault"]["type"] == "none" for r in runs)
         or any(
-            r["suiteFingerprint"] != base["suiteFingerprint"]
-            or stable_json(r.get("execution")) != stable_json(execution)
-            or stable_json(r["agent"]) != stable_json(base["agent"])
-            or clock_key(r) != clock_key(base)
-            or r["scenario"]["fault"]["type"] == "none"
-            for r in runs
+            not same_conditions(r) or r["scenario"]["fault"]["type"] != "none" or r["status"] in ("passed", "cancelled")
+            for r in failed_controls
         )
-        or len({base["id"], *(r["id"] for r in runs)}) != len(runs) + 1
+        or len(set(ids)) != len(ids)
     ):
         _fail("Batch evidence is inconsistent.")
     return batch
@@ -1034,4 +1044,9 @@ def workflow_exit_code(batch: dict[str, Any]) -> int:
     reports = [batch["baseline"], *batch["runs"]]
     if batch.get("skippedReason") or any(r["status"] in ("inconclusive", "timed_out", "cancelled") for r in reports):
         return 3
-    return 1 if any(r["status"] == "failed" for r in reports) else 0
+    # A control that passed only on a later attempt is still a failure.
+    return 1 if any(r["status"] != "passed" for r in [*batch.get("failedControls", []), *reports]) else 0
+
+
+CONTROL_ATTEMPTS = 3
+"""How many times the no-fault control may run before fault trials are skipped."""

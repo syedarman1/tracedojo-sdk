@@ -77,7 +77,7 @@ test("init --template stripe+slack runs with tracedojo test and catches both dou
     assert.equal(control.status, 3, control.stdout + control.stderr);
     assert.match(
       control.stdout,
-      /Control: failed\n  Exactly one new message \(3 in total\): expected 4, observed 3\./,
+      /Control attempt 3: failed\n  Exactly one new message \(3 in total\): expected 4, observed 3\./,
     );
 
     const slack = workflow.scenarios.find(

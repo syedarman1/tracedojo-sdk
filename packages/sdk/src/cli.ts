@@ -515,7 +515,16 @@ function existingOutput(path: string | undefined) {
 
 /** Prints each trial with the checks that failed, starting with the control. */
 function printBatch(batch: WorkflowBatch, destination: string) {
-  console.log(`Control: ${batch.baseline.status}`);
+  for (const [i, run] of (batch.failedControls ?? []).entries()) {
+    console.log(`Control attempt ${i + 1}: ${run.status}`);
+    for (const check of run.assertions.filter((c) => !c.passed))
+      console.log(`  ${failureLine(check)}`);
+  }
+  console.log(
+    batch.failedControls
+      ? `Control attempt ${batch.failedControls.length + 1}: ${batch.baseline.status}`
+      : `Control: ${batch.baseline.status}`,
+  );
   for (const check of batch.baseline.assertions.filter((c) => !c.passed))
     console.log(`  ${failureLine(check)}`);
   for (const run of batch.runs) {

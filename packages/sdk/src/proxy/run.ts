@@ -20,6 +20,7 @@ import {
   completionSchema,
   stableJson,
   unreachedFault,
+  runControl,
   workflowBatchSchema,
   type Json,
   type State,
@@ -604,21 +605,30 @@ export async function runProxy(
   };
 
   try {
-    const baseline = await runTrial({
-      id: 'baseline',
-      title: 'No-fault control',
-      fault: { type: 'none' },
-    });
-    if (baseline === 'state_mismatch') throw new Error('Unreachable.');
+    const control = await runControl(async () => {
+      const report = await runTrial({
+        id: 'baseline',
+        title: 'No-fault control',
+        fault: { type: 'none' },
+      });
+      // Only a retried control can differ from the first control's state.
+      if (report === 'state_mismatch')
+        throw new Error(
+          "The state reset did not restore the first control's starting state, so the control could not be retried.",
+        );
+      return report;
+    }, options.signal);
+    const { baseline } = control;
     const batch: WorkflowBatch = {
       schemaVersion: 'workflow-batch/1',
-      baseline,
+      ...control,
       runs: [],
       planned: config.scenarios.length * trials,
     };
     if (baseline.status !== 'passed')
-      batch.skippedReason =
-        'The no-fault control did not pass. Fault trials were skipped.';
+      batch.skippedReason = control.failedControls
+        ? `The no-fault control did not pass in ${control.failedControls.length + 1} attempts. Fault trials were skipped.`
+        : 'The no-fault control did not pass. Fault trials were skipped.';
     else
       outer: for (const scenario of config.scenarios)
         for (let i = 0; i < trials; i++) {

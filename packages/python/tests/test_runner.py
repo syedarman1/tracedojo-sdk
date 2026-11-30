@@ -19,6 +19,7 @@ from tracedojo import (
     run_workflow,
     run_workflow_sync,
     tool,
+    workflow_exit_code,
 )
 from tracedojo.demo import booking_workflow
 from tracedojo.templates.booking import adapter as booking
@@ -237,3 +238,21 @@ def test_ignoring_a_timeout_and_claiming_success_fails_the_built_in_check():
     assert "without retrying or checking" in failed["detail"]
     assert timeout_check(retries)["passed"]
     assert timeout_check(ignores, skipChecks=[TIMEOUT_CHECK_ID]) is None
+
+
+def test_one_failed_control_attempt_no_longer_skips_every_fault_trial():
+    runs = {"n": 0}
+    args = {"customerId": "customer_7", "slot": "slot_42", "operationKey": "k"}
+
+    async def flaky(context):
+        runs["n"] += 1
+        if runs["n"] == 1:
+            return {"status": "completed", "message": "Forgot.", "output": {"bookingId": "none"}}
+        return await book(context)
+
+    batch = run_workflow_sync(booking_workflow(), adapter(flaky))
+    assert len(batch["failedControls"]) == 1
+    assert batch["baseline"]["status"] == "passed"
+    assert batch["runs"]  # fault trials ran after the retried control
+    assert workflow_exit_code(batch) in (1, 3)
+    assert parse_batch(batch) == batch

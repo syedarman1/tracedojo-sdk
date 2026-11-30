@@ -800,11 +800,28 @@ export const workflowBatchSchema = z
   .strictObject({
     schemaVersion: z.literal('workflow-batch/1'),
     baseline: workflowReportSchema,
+    /** Earlier no-fault control attempts that did not pass, oldest first. */
+    failedControls: z.array(workflowReportSchema).min(1).max(2).optional(),
     runs: z.array(workflowReportSchema).max(200),
     planned: z.number().int().min(1).max(200),
     skippedReason: text.optional(),
   })
   .superRefine((batch, ctx) => {
+    const failedControls = batch.failedControls ?? [];
+    const sameConditions = (r: WorkflowReport) =>
+      r.suiteFingerprint === batch.baseline.suiteFingerprint &&
+      stableJson(r.execution ?? null) ===
+        stableJson(batch.baseline.execution ?? null) &&
+      stableJson(r.agent) === stableJson(batch.baseline.agent) &&
+      stableJson(r.clock ? [r.clock.startMs, r.clock.maxTimeMs] : null) ===
+        stableJson(
+          batch.baseline.clock
+            ? [batch.baseline.clock.startMs, batch.baseline.clock.maxTimeMs]
+            : null,
+        );
+    const ids = [batch.baseline, ...failedControls, ...batch.runs].map(
+      (r) => r.id,
+    );
     if (
       batch.baseline.scenario.fault.type !== 'none' ||
       (batch.baseline.execution &&
@@ -814,22 +831,14 @@ export const workflowBatchSchema = z
       batch.runs.length > batch.planned ||
       (batch.runs.length < batch.planned && !batch.skippedReason) ||
       (batch.baseline.status !== 'passed' && batch.runs.length > 0) ||
-      batch.runs.some(
+      batch.runs.some((r) => !sameConditions(r) || r.scenario.fault.type === 'none') ||
+      failedControls.some(
         (r) =>
-          r.suiteFingerprint !== batch.baseline.suiteFingerprint ||
-          stableJson(r.execution ?? null) !==
-            stableJson(batch.baseline.execution ?? null) ||
-          stableJson(r.agent) !== stableJson(batch.baseline.agent) ||
-          stableJson(r.clock ? [r.clock.startMs, r.clock.maxTimeMs] : null) !==
-            stableJson(
-              batch.baseline.clock
-                ? [batch.baseline.clock.startMs, batch.baseline.clock.maxTimeMs]
-                : null,
-            ) ||
-          r.scenario.fault.type === 'none',
+          !sameConditions(r) ||
+          r.scenario.fault.type !== 'none' ||
+          ['passed', 'cancelled'].includes(r.status),
       ) ||
-      new Set([batch.baseline.id, ...batch.runs.map((r) => r.id)]).size !==
-        batch.runs.length + 1
+      new Set(ids).size !== ids.length
     )
       ctx.addIssue({
         code: 'custom',
@@ -837,6 +846,32 @@ export const workflowBatchSchema = z
       });
   });
 export type WorkflowBatch = z.infer<typeof workflowBatchSchema>;
+/** How many times the no-fault control may run before fault trials are skipped. */
+export const CONTROL_ATTEMPTS = 3;
+
+/**
+ * Runs the no-fault control until it passes, up to CONTROL_ATTEMPTS times. One
+ * stochastic miss in a model-driven agent should not skip every fault trial,
+ * so the failed attempts are kept as evidence and still fail the batch.
+ */
+export async function runControl(
+  attempt: () => Promise<WorkflowReport>,
+  signal?: AbortSignal,
+): Promise<{ baseline: WorkflowReport; failedControls?: WorkflowReport[] }> {
+  const failed: WorkflowReport[] = [];
+  let baseline = await attempt();
+  while (
+    baseline.status !== 'passed' &&
+    baseline.status !== 'cancelled' &&
+    failed.length < CONTROL_ATTEMPTS - 1 &&
+    !signal?.aborted
+  ) {
+    failed.push(baseline);
+    baseline = await attempt();
+  }
+  return failed.length ? { baseline, failedControls: failed } : { baseline };
+}
+
 /** True when a trial was inconclusive only because its fault never fired. */
 export function unreachedFault(report: WorkflowReport): boolean {
   return (
@@ -852,7 +887,11 @@ export function workflowExitCode(batch: WorkflowBatch): 0 | 1 | 3 {
     )
   )
     return 3;
-  return [batch.baseline, ...batch.runs].some((r) => r.status === 'failed')
+  // A control that passed only on a later attempt is still a failure: the
+  // agent does not reliably handle the no-fault path.
+  return [batch.baseline, ...(batch.failedControls ?? []), ...batch.runs].some(
+    (r) => r.status !== 'passed',
+  )
     ? 1
     : 0;
 }

@@ -122,7 +122,7 @@ def case_id(case: tuple[Any, ...]) -> str:
 def normalize(batch: dict[str, Any]) -> dict[str, Any]:
     """Drop values that are random or timing-dependent by design."""
     batch = copy.deepcopy(batch)
-    for report in [batch["baseline"], *batch["runs"]]:
+    for report in [*batch.get("failedControls", []), batch["baseline"], *batch["runs"]]:
         report["id"] = "run_00000000-0000-4000-8000-000000000000"
         report["createdAt"] = "2026-01-01T00:00:00.000Z"
         report["metrics"]["durationMs"] = 0

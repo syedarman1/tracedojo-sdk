@@ -31,7 +31,9 @@ export function parseWorkflowReports(input: unknown): WorkflowReport[] {
     single.success || bundle ? undefined : workflowBatchSchema.parse(input);
   return (
     bundle ??
-    (single.success ? [single.data] : [batch!.baseline, ...batch!.runs])
+    (single.success
+      ? [single.data]
+      : [...(batch!.failedControls ?? []), batch!.baseline, ...batch!.runs])
   ).map((report) => {
     const { origin, ...data } = report;
     const originalId = origin?.originalId ?? report.id;

@@ -30,6 +30,7 @@ from .schema import (
     is_commit_sha,
     is_model_fault,
     is_name,
+    CONTROL_ATTEMPTS,
     parse_batch,
     trial_checks,
     parse_completion,
@@ -737,23 +738,39 @@ async def run_workflow(
                 "create_agent must return a fresh agent with stable id/version and a run function."
             ) from None
 
-    baseline = await _Trial(
-        workflow,
-        tools,
-        instantiate(),
-        {"id": "baseline", "title": "No-fault control", "fault": {"type": "none"}},
-        fingerprint,
-        execution,
-        signal,
-    ).run()
-    batch: dict[str, Any] = {
-        "schemaVersion": "workflow-batch/1",
-        "baseline": baseline,
-        "runs": [],
-        "planned": len(workflow["scenarios"]) * trials,
-    }
+    async def control() -> dict[str, Any]:
+        return await _Trial(
+            workflow,
+            tools,
+            instantiate(),
+            {"id": "baseline", "title": "No-fault control", "fault": {"type": "none"}},
+            fingerprint,
+            execution,
+            signal,
+        ).run()
+
+    # One stochastic miss should not skip every fault trial. Failed attempts are
+    # kept as evidence and still fail the batch. Mirrors runControl.
+    failed_controls: list[dict[str, Any]] = []
+    baseline = await control()
+    while (
+        baseline["status"] not in ("passed", "cancelled")
+        and len(failed_controls) < CONTROL_ATTEMPTS - 1
+        and not (signal and signal.aborted)
+    ):
+        failed_controls.append(baseline)
+        baseline = await control()
+    batch: dict[str, Any] = {"schemaVersion": "workflow-batch/1", "baseline": baseline}
+    if failed_controls:
+        batch["failedControls"] = failed_controls
+    batch["runs"] = []
+    batch["planned"] = len(workflow["scenarios"]) * trials
     if baseline["status"] != "passed":
-        batch["skippedReason"] = "The no-fault control did not pass. Fault trials were skipped."
+        batch["skippedReason"] = (
+            f"The no-fault control did not pass in {len(failed_controls) + 1} attempts. Fault trials were skipped."
+            if failed_controls
+            else "The no-fault control did not pass. Fault trials were skipped."
+        )
     else:
         stop = False
         for scenario in workflow["scenarios"]:
