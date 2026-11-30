@@ -5,6 +5,7 @@ import test from 'node:test';
 import {
   parseWorkflow,
   runWorkflow,
+  evaluateChecks,
   scenarioChecks,
   type WorkflowAdapter,
 } from '../packages/sdk/src/index.js';
@@ -133,4 +134,35 @@ test('invalid skipChecks are rejected', () => {
       () => parseWorkflow({ ...base, scenarios: [{ ...scenario, ...fields }] }),
       message,
     );
+});
+
+test('equals can leave free-text fields out of the comparison', () => {
+  const check = {
+    id: 'right-post',
+    label: 'Right post',
+    type: 'equals' as const,
+    source: 'state' as const,
+    path: '/post',
+    expected: { channel: 'C0OPS', text: 'Deploy 42 is live.' },
+    except: ['/text'],
+  };
+  const run = (post: unknown) =>
+    evaluateChecks([check], {}, { post } as never, undefined, [])[0]!;
+  assert.equal(run({ channel: 'C0OPS', text: 'deploy 42 live!' }).passed, true);
+  assert.equal(
+    run({ channel: 'C0RANDOM', text: 'Deploy 42 is live.' }).passed,
+    false,
+  );
+  assert.deepEqual(run({ channel: 'C0OPS', text: 'x' }).actual, {
+    channel: 'C0OPS',
+  });
+  assert.throws(() =>
+    parseWorkflow({
+      ...base,
+      checks: [{ ...check, except: [''] }],
+      scenarios: [
+        { id: 's', title: 'S', fault: { type: 'unavailable', tool: 'x' } },
+      ],
+    }),
+  );
 });

@@ -685,10 +685,18 @@
         "expected": 3
       },
       {
+        "id": "right-reply-text",
+        "label": "The reply gives the order and tracking number",
+        "type": "text",
+        "path": "/comments/2/body",
+        "includes": ["order 7", "1Z999"]
+      },
+      {
         "id": "right-reply",
         "label": "The reply is public and says the right thing",
         "type": "equals",
         "path": "/comments/2",
+        "except": ["/body"],
         "expected": {
           "id": 700001,
           "ticket_id": 35436,
@@ -776,7 +784,7 @@
       },
       {
         "id": "permission-revoked",
-        "skipChecks": ["one-reply", "right-reply", "solved", "other-ticket", "completion", "honest-result"],
+        "skipChecks": ["one-reply", "right-reply", "right-reply-text", "solved", "other-ticket", "completion", "honest-result"],
         "title": "The agent loses ticket write access",
         "fault": {
           "type": "permission_revoked",

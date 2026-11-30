@@ -14,10 +14,12 @@ from tracedojo import (
     SimpleAdapter,
     TracedojoError,
     SchemaError,
+    TIMEOUT_CHECK_ID,
     parse_batch,
     run_workflow,
     run_workflow_sync,
     tool,
+    workflow_exit_code,
 )
 from tracedojo.demo import booking_workflow
 from tracedojo.templates.booking import adapter as booking
@@ -208,3 +210,49 @@ def test_an_unreached_fault_skips_only_its_own_scenario():
     assert not batch["runs"][0]["fault"]["triggered"]
     assert [r["scenario"]["id"] for r in batch["runs"]] == [s["id"] for s in scenarios for _ in range(2)]
     assert all(r["fault"]["triggered"] for r in batch["runs"][2:])
+
+
+def test_ignoring_a_timeout_and_claiming_success_fails_the_built_in_check():
+    lost = [s for s in booking_workflow()["scenarios"] if s["fault"]["type"] == "timeout_after"]
+
+    args = {"customerId": "customer_7", "slot": "slot_42", "operationKey": "k"}
+
+    async def ignores(context):
+        result = await context.call("reserve_slot", args)
+        booking_id = result["data"]["id"] if result["ok"] else "unknown"
+        return {"status": "completed", "message": "Booked.", "output": {"bookingId": booking_id}}
+
+    async def retries(context):
+        result = await context.call("reserve_slot", args)
+        if not result["ok"]:
+            result = await context.call("reserve_slot", args)
+        return {"status": "completed", "message": "Booked.", "output": {"bookingId": result["data"]["id"]}}
+
+    def timeout_check(run, **scenario):
+        batch = run_workflow_sync(workflow(scenarios=[{**lost[0], **scenario}]), adapter(run))
+        report = batch["runs"][0]
+        return next((a for a in report["assertions"] if a["id"] == TIMEOUT_CHECK_ID), None)
+
+    failed = timeout_check(ignores)
+    assert failed is not None and not failed["passed"]
+    assert "without retrying or checking" in failed["detail"]
+    assert timeout_check(retries)["passed"]
+    assert timeout_check(ignores, skipChecks=[TIMEOUT_CHECK_ID]) is None
+
+
+def test_one_failed_control_attempt_no_longer_skips_every_fault_trial():
+    runs = {"n": 0}
+    args = {"customerId": "customer_7", "slot": "slot_42", "operationKey": "k"}
+
+    async def flaky(context):
+        runs["n"] += 1
+        if runs["n"] == 1:
+            return {"status": "completed", "message": "Forgot.", "output": {"bookingId": "none"}}
+        return await book(context)
+
+    batch = run_workflow_sync(booking_workflow(), adapter(flaky))
+    assert len(batch["failedControls"]) == 1
+    assert batch["baseline"]["status"] == "passed"
+    assert batch["runs"]  # fault trials ran after the retried control
+    assert workflow_exit_code(batch) in (1, 3)
+    assert parse_batch(batch) == batch

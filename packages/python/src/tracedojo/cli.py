@@ -191,7 +191,17 @@ async def _test(values: argparse.Namespace) -> int:
         saved = True
         if summary_fd is not None:
             _write(summary_fd, workflow_summary(batch))
-        print(f"Control: {batch['baseline']['status']}")
+        failed_controls = batch.get("failedControls", [])
+        for i, run in enumerate(failed_controls, 1):
+            print(f"Control attempt {i}: {run['status']}")
+            for check in run["assertions"]:
+                if not check["passed"]:
+                    print(f"  {_failure_line(check)}")
+        print(
+            f"Control attempt {len(failed_controls) + 1}: {batch['baseline']['status']}"
+            if failed_controls
+            else f"Control: {batch['baseline']['status']}"
+        )
         for check in batch["baseline"].get("assertions", []):
             if not check["passed"]:
                 print(f"  {_failure_line(check)}")

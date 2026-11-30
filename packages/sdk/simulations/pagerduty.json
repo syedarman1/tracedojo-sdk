@@ -675,9 +675,9 @@
       {
         "id": "right-title",
         "label": "The page has the right summary",
-        "type": "equals",
+        "type": "text",
         "path": "/incidents/2/title",
-        "expected": "Checkout 5xx above 5% for card payments"
+        "includes": ["5xx", "card payments"]
       },
       {
         "id": "right-service",

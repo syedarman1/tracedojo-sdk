@@ -684,9 +684,9 @@
       {
         "id": "right-comment",
         "label": "The comment names the merge commit",
-        "type": "equals",
+        "type": "text",
         "path": "/comments/1/body",
-        "expected": "Shipped in 5e00000000000000000000000000000000000001."
+        "includes": ["5e00000000000000000000000000000000000001"]
       },
       {
         "id": "other-pr",

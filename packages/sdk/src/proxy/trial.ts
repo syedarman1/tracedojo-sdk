@@ -14,7 +14,7 @@ import {
   type WorkflowEvent,
   type WorkflowFault,
   type WorkflowReport,
-  scenarioChecks,
+  trialChecks,
 } from '../schema.js';
 import type { ProxyConfig } from './config.js';
 import {
@@ -412,7 +412,14 @@ export class ProxyTrial {
         detail: `Run stopped: ${issue}. Partial evidence preserved.`,
       });
     const scenario = this.options.scenario;
-    const definitions = scenarioChecks(config.checks, scenario);
+    const definitions = trialChecks(config.checks, scenario, [
+      ...Object.entries(config.tools ?? {})
+        .filter(([, kind]) => kind === 'read')
+        .map(([tool]) => tool),
+      ...[...this.#observedKinds]
+        .filter(([tool, kind]) => kind === 'read' && !config.tools?.[tool])
+        .map(([tool]) => tool),
+    ]);
     const assertions = evaluateChecks(
       definitions,
       this.options.initialState,

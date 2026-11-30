@@ -175,7 +175,10 @@ const writeFault = (type: string, extra: object = {}) => ({
 function assertValid(batch: WorkflowBatch) {
   workflowBatchSchema.parse(batch);
   sanitizeWorkflowBatch(batch);
-  assert.equal(parseWorkflowReports(batch).length, batch.runs.length + 1);
+  assert.equal(
+    parseWorkflowReports(batch).length,
+    batch.runs.length + 1 + (batch.failedControls?.length ?? 0),
+  );
 }
 
 test('every tool fault runs against a real MCP server through the stdio shim', async () => {
@@ -345,7 +348,9 @@ test('a failed no-fault control skips every fault trial', async () => {
     assert.equal(batch.baseline.status, 'inconclusive');
     assert.equal(batch.baseline.issue, 'agent_error');
     assert.equal(batch.runs.length, 0);
-    assert.match(batch.skippedReason!, /control did not pass/);
+    // A control that fails every time is tried three times before giving up.
+    assert.equal(batch.failedControls?.length, 2);
+    assert.match(batch.skippedReason!, /control did not pass in 3 attempts/);
   } finally {
     await s.cleanup();
   }
@@ -418,7 +423,8 @@ test('a hung agent is stopped at the trial deadline', async () => {
     assertValid(batch);
     assert.equal(batch.baseline.status, 'timed_out');
     assert.equal(batch.runs.length, 0);
-    assert.ok(Date.now() - started < 10000);
+    assert.equal(batch.failedControls?.length, 2);
+    assert.ok(Date.now() - started < 15000);
   } finally {
     await s.cleanup();
   }

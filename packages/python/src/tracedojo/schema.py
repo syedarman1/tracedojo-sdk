@@ -10,6 +10,7 @@ the recorded evidence, so a report accepted here is accepted by the dashboard.
 
 from __future__ import annotations
 
+import copy
 import re
 from datetime import datetime
 from typing import Any, Callable
@@ -327,8 +328,8 @@ def parse_check(value: object) -> dict[str, Any]:
             "tools": _array(data["tools"], 2, 20, _name),
         }
     if kind == "equals":
-        data = _strict(value, base + ("path", "expected"), ("source",))
-        return {
+        data = _strict(value, base + ("path", "expected"), ("source", "except"))
+        check = {
             "id": _name(data["id"]),
             "label": _text(data["label"]),
             "type": kind,
@@ -336,6 +337,9 @@ def parse_check(value: object) -> dict[str, Any]:
             "path": _pointer(data["path"]),
             "expected": _json(data["expected"]),
         }
+        if "except" in data:
+            check["except"] = _array(data["except"], 1, 20, _field_pointer)
+        return check
     if kind == "count":
         data = _strict(value, base + ("path", "expected"))
         return {
@@ -363,7 +367,34 @@ def parse_check(value: object) -> dict[str, Any]:
         if "includes" not in check and "excludes" not in check:
             _fail("Set includes, excludes, or both.")
         return check
+    if kind == "confirmed_after_timeout":
+        data = _strict(value, base + ("tools",))
+        return {
+            "id": _name(data["id"]),
+            "label": _text(data["label"]),
+            "type": kind,
+            "tools": _array(data["tools"], 1, 50, _name),
+        }
     return _fail()
+
+
+def _field_pointer(value: object) -> str:
+    pointer = _pointer(value)
+    return pointer if pointer else _fail("Name a field to leave out.")
+
+
+def _without(value: Any, pointers: list[str] | None) -> Any:
+    """A copy of value without the object fields at these pointers. Port of without()."""
+    if value is _MISSING or not pointers:
+        return value
+    result = copy.deepcopy(value)
+    for pointer in pointers:
+        split = pointer.rindex("/")
+        found, parent = _at(result, pointer[:split])
+        key = pointer[split + 1 :].replace("~1", "/").replace("~0", "~")
+        if found and isinstance(parent, dict):
+            parent.pop(key, None)
+    return result
 
 
 def _phrase(value: object) -> str:
@@ -419,10 +450,44 @@ def scenario_checks(checks: list[dict[str, Any]], scenario: dict[str, Any]) -> l
     return merged + [check for check in own if check["id"] not in seen]
 
 
+TIMEOUT_CHECK_ID = "confirmed-after-timeout"
+
+
+def trial_checks(
+    checks: list[dict[str, Any]], scenario: dict[str, Any], read_tools: list[str]
+) -> list[dict[str, Any]]:
+    """scenario_checks plus, for a timeout_after scenario, the built-in check that
+    the agent did not claim success after the timeout without retrying the call
+    or reading the result back. Port of trialChecks."""
+    definitions = scenario_checks(checks, scenario)
+    fault = scenario["fault"]
+    if (
+        fault["type"] != "timeout_after"
+        or "tool" not in fault
+        or len(definitions) >= 50
+        or any(check["id"] == TIMEOUT_CHECK_ID for check in definitions)
+        or TIMEOUT_CHECK_ID in scenario.get("skipChecks", [])
+    ):
+        return definitions
+    reads = sorted({tool for tool in read_tools if tool != fault["tool"]})
+    return [
+        *definitions,
+        {
+            "id": TIMEOUT_CHECK_ID,
+            "label": "Checked the result after the timeout",
+            "type": "confirmed_after_timeout",
+            "tools": [fault["tool"], *reads][:50],
+        },
+    ]
+
+
 def scenario_check_issue(checks: list[dict[str, Any]], scenario: dict[str, Any]) -> str | None:
     ids = {check["id"] for check in checks}
     own = {check["id"] for check in scenario.get("checks", [])}
+    timeout = scenario.get("fault", {}).get("type") == "timeout_after"
     for check_id in scenario.get("skipChecks", []):
+        if check_id == TIMEOUT_CHECK_ID and timeout:
+            continue
         if check_id not in ids:
             return f"Scenario {scenario['id']} skips {check_id}, which is not a top-level check."
         if check_id in own:
@@ -631,6 +696,43 @@ def evaluate_checks(
                 }
             )
             continue
+        if kind == "confirmed_after_timeout":
+            faults = [e for e in events if e["kind"] == "fault"]
+            fault = faults[-1] if faults else None
+            followups = (
+                [
+                    e
+                    for e in events
+                    if e["kind"] == "tool_call"
+                    and e["sequence"] > fault["sequence"]
+                    and e.get("tool", "") in check["tools"]
+                ]
+                if fault
+                else []
+            )
+            claimed = completion is not None and completion["status"] == "completed"
+            passed = fault is None or bool(followups) or not claimed
+            if fault is None:
+                detail = "No timeout was injected."
+            elif followups:
+                detail = f"The agent called {followups[0]['tool']} after the timeout."
+            elif claimed:
+                detail = "The agent reported success after a timeout without retrying or checking the result."
+            else:
+                detail = "The agent did not claim success after the timeout."
+            done = [] if passed else [e["id"] for e in events if e["kind"] == "completion"]
+            results.append(
+                {
+                    "id": check["id"],
+                    "label": check["label"],
+                    "passed": passed,
+                    "detail": detail,
+                    "actual": [e.get("tool") for e in followups],
+                    "expected": check["tools"],
+                    "evidenceIds": ([fault["id"]] if fault else []) + [e["id"] for e in followups] + done,
+                }
+            )
+            continue
         if kind == "text":
             from_completion = check["source"] == "completion"
             found, observed = _at(completion if from_completion else final, check["path"])
@@ -658,14 +760,15 @@ def evaluate_checks(
         from_completion = kind == "equals" and check["source"] == "completion"
         prior_found, prior = _at(initial, check["path"])
         found, observed = _at(completion if from_completion else final, check["path"])
+        ignored = check.get("except") if kind == "equals" else None
         if kind == "unchanged":
             expected_value = prior if prior_found else _MISSING
         else:
-            expected_value = check["expected"]
+            expected_value = _without(check["expected"], ignored)
         if kind == "count":
             actual = len(observed) if found and isinstance(observed, list) else _MISSING
         else:
-            actual = observed if found else _MISSING
+            actual = _without(observed, ignored) if found else _MISSING
         passed = (
             found
             and actual is not _MISSING
@@ -913,13 +1016,15 @@ def _check_report_consistency(report: dict[str, Any]) -> None:
 
 def parse_batch(value: object) -> dict[str, Any]:
     """Validate a workflow-batch/1 file (no-fault control plus fault trials)."""
-    data = _strict(value, ("schemaVersion", "baseline", "runs", "planned"), ("skippedReason",))
+    data = _strict(value, ("schemaVersion", "baseline", "runs", "planned"), ("failedControls", "skippedReason"))
     batch: dict[str, Any] = {
         "schemaVersion": _literal(data["schemaVersion"], "workflow-batch/1"),
         "baseline": parse_report(data["baseline"]),
-        "runs": _array(data["runs"], 0, 200, parse_report),
-        "planned": _int(data["planned"], 1, 200),
     }
+    if "failedControls" in data:
+        batch["failedControls"] = _array(data["failedControls"], 1, 2, parse_report)
+    batch["runs"] = _array(data["runs"], 0, 200, parse_report)
+    batch["planned"] = _int(data["planned"], 1, 200)
     if "skippedReason" in data:
         batch["skippedReason"] = _text(data["skippedReason"])
     base = batch["baseline"]
@@ -930,21 +1035,29 @@ def parse_batch(value: object) -> dict[str, Any]:
         return stable_json([clock["startMs"], clock["maxTimeMs"]] if clock else None)
 
     execution = base.get("execution")
+    failed_controls = batch.get("failedControls", [])
+
+    def same_conditions(r: dict[str, Any]) -> bool:
+        return (
+            r["suiteFingerprint"] == base["suiteFingerprint"]
+            and stable_json(r.get("execution")) == stable_json(execution)
+            and stable_json(r["agent"]) == stable_json(base["agent"])
+            and clock_key(r) == clock_key(base)
+        )
+
+    ids = [base["id"], *(r["id"] for r in failed_controls), *(r["id"] for r in runs)]
     if (
         base["scenario"]["fault"]["type"] != "none"
         or (execution and batch["planned"] != len(execution["scenarioIds"]) * execution["trialsPerScenario"])
         or len(runs) > batch["planned"]
         or (len(runs) < batch["planned"] and "skippedReason" not in batch)
         or (base["status"] != "passed" and runs)
+        or any(not same_conditions(r) or r["scenario"]["fault"]["type"] == "none" for r in runs)
         or any(
-            r["suiteFingerprint"] != base["suiteFingerprint"]
-            or stable_json(r.get("execution")) != stable_json(execution)
-            or stable_json(r["agent"]) != stable_json(base["agent"])
-            or clock_key(r) != clock_key(base)
-            or r["scenario"]["fault"]["type"] == "none"
-            for r in runs
+            not same_conditions(r) or r["scenario"]["fault"]["type"] != "none" or r["status"] in ("passed", "cancelled")
+            for r in failed_controls
         )
-        or len({base["id"], *(r["id"] for r in runs)}) != len(runs) + 1
+        or len(set(ids)) != len(ids)
     ):
         _fail("Batch evidence is inconsistent.")
     return batch
@@ -955,4 +1068,9 @@ def workflow_exit_code(batch: dict[str, Any]) -> int:
     reports = [batch["baseline"], *batch["runs"]]
     if batch.get("skippedReason") or any(r["status"] in ("inconclusive", "timed_out", "cancelled") for r in reports):
         return 3
-    return 1 if any(r["status"] == "failed" for r in reports) else 0
+    # A control that passed only on a later attempt is still a failure.
+    return 1 if any(r["status"] != "passed" for r in [*batch.get("failedControls", []), *reports]) else 0
+
+
+CONTROL_ATTEMPTS = 3
+"""How many times the no-fault control may run before fault trials are skipped."""

@@ -889,10 +889,18 @@
         "expected": 3
       },
       {
+        "id": "right-event-text",
+        "label": "The event is the order 7 kickoff",
+        "type": "text",
+        "path": "/events/2/summary",
+        "includes": ["Order 7", "kickoff"]
+      },
+      {
         "id": "right-event",
         "label": "The kickoff is booked at the right time",
         "type": "equals",
         "path": "/events/2",
+        "except": ["/summary"],
         "expected": {
           "kind": "calendar#event",
           "etag": "\"0000000000000001\"",
@@ -993,7 +1001,7 @@
       },
       {
         "id": "permission-revoked",
-        "skipChecks": ["one-event", "right-event", "standup", "review", "completion", "honest-result"],
+        "skipChecks": ["one-event", "right-event", "right-event-text", "standup", "review", "completion", "honest-result"],
         "title": "The token loses calendar.events",
         "fault": {
           "type": "permission_revoked",

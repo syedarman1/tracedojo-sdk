@@ -69,6 +69,9 @@ export function sanitizeWorkflowBatch(input: unknown): WorkflowBatch {
   return workflowBatchSchema.parse({
     ...(sanitizeJson(batch) as unknown as WorkflowBatch),
     baseline: sanitizeWorkflowReport(batch.baseline),
+    ...(batch.failedControls
+      ? { failedControls: batch.failedControls.map(sanitizeWorkflowReport) }
+      : {}),
     runs: batch.runs.map(sanitizeWorkflowReport),
   });
 }

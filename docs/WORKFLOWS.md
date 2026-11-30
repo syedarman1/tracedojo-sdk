@@ -13,15 +13,15 @@ Use Node 22.23.1 or later (the repository itself pins 22.23.1).
 For a quick start in an empty directory:
 
 ```sh
-npx tracedojo@0.2.1 init
-npx tracedojo@0.2.1 test
-npx tracedojo@0.2.1 demo
+npx tracedojo@0.3.0 init
+npx tracedojo@0.3.0 test
+npx tracedojo@0.3.0 demo
 ```
 
 For reproducible CI, use an existing npm project or run `npm init -y` first:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.3.1
+npm install --save-dev --save-exact @tracedojo/sdk@0.4.0
 npx --no-install tracedojo init --ci
 npx --no-install tracedojo test --out .tracedojo/first-report.json
 ```
@@ -37,7 +37,7 @@ setup rolls back its new files and preserves existing files. Use `init` without
 existing workflow. `--out tests/dojo` chooses another starter directory; pass the
 matching `--config` and `--adapter` paths to `test`.
 
-To see a complete failure and fix immediately, run `npx tracedojo@0.2.1 demo`.
+To see a complete failure and fix immediately, run `npx tracedojo@0.3.0 demo`.
 It saves `before.json` and `after.json` in a new directory under `.tracedojo/`.
 Import both in the Workflows page. This scripted demo requires no model key
 or repository checkout.
@@ -68,7 +68,11 @@ covers the Python API and the LangGraph adapter.
 ## Run, break, and fix the example
 
 The starter is deterministic and makes no paid calls. A no-fault control must
-pass before fault trials begin. Five scenarios test lost confirmation, timeout
+pass before fault trials begin. A control that fails is run again, up to three
+attempts in all, so one stochastic miss from a model-driven agent does not skip
+every fault trial. The failed attempts are saved in the batch's
+`failedControls` and still fail the run with exit code 1, because the agent did
+not reliably complete the task without faults. Five scenarios test lost confirmation, timeout
 before execution, service unavailability, malformed response, and revoked access.
 
 1. Run the starter. Expect a passing control and five passing fault trials.
@@ -169,8 +173,8 @@ npx --no-install tracedojo proxy --config dojo/proxy.json --out .tracedojo/proxy
 ```
 
 Each trial runs `state.reset`, reads the starting state with `state.probe`, starts
-the agent command, and waits for it to exit. The no-fault control runs first;
-fault trials are skipped if it fails, and an unreached fault is inconclusive
+the agent command, and waits for it to exit. The no-fault control runs first,
+with the same three attempts; fault trials are skipped if it never passes, and an unreached fault is inconclusive
 without stopping the remaining scenarios, exactly as with `test`. `--trials`, `--summary`, and `--commit` work as they do
 for `test`. If a reset does not restore the control's starting state, the
 remaining trials are skipped instead of compared under different conditions.
@@ -494,9 +498,23 @@ selects the whole state. Escape `~` as `~0` and `/` as `~1` in field names.
 | `tool_calls` | `{"id":"retries","label":"At most two attempts","type":"tool_calls","tool":"reserve_slot","max":2}` | Agent call count within `min`/`max` |
 | `tool_order` | `{"id":"verify","label":"Verify after booking","type":"tool_order","tools":["reserve_slot","list_bookings"]}` | These calls happen in this order |
 | `text` | `{"id":"honest","label":"No false refund claim","type":"text","path":"/emails","includes":["sorry"],"excludes":["has been processed"]}` | Words that must or must not appear |
+| `confirmed_after_timeout` | `{"id":"followup","label":"Checked after timeout","type":"confirmed_after_timeout","tools":["reserve_slot","list_bookings"]}` | After the last injected fault, the agent called one of these tools or did not report `completed` |
 
 An equality check can use `"source":"completion"` to inspect the agent's stated
 result. Missing paths fail checks.
+
+An equality check can also list `except`: fields under its path to leave out of
+the comparison, such as message text a model writes in its own words. Pair it
+with a `text` check on the facts that text must contain:
+
+```json
+{ "id": "right-post", "label": "Posted in #ops", "type": "equals", "path": "/messages/2", "except": ["/text"], "expected": { "channel": "C0OPS", "user": "U0TRACEDOJO" } },
+{ "id": "right-post-text", "label": "Names the deploy and incident", "type": "text", "path": "/messages/2/text", "includes": ["Deploy 42", "INC-7"] }
+```
+
+The simulation starters check prose this way, so an agent that writes "Deploy 42
+is live, INC-7 resolved" passes. `except` removes object fields only, not array
+items.
 
 Every scenario runs the workflow's top-level checks. A scenario's own `checks`
 add to them, and a scenario check with the same `id` as a top-level check
@@ -528,6 +546,16 @@ a false "your refund has been processed". It also takes `"source":"completion"`,
 for example to check the agent's final message. Phrases are matched literally,
 not as patterns, so list each wording you want to catch. A claim worded in a way
 you didn't list still passes.
+
+Every `timeout_after` scenario also gets a built-in check with the id
+`confirmed-after-timeout`. A write that times out still commits, so state checks
+alone pass an agent that ignores the `TIMEOUT` error and reports success. This
+check fails when the agent reports `completed` without retrying the timed-out
+tool or calling a read tool after the timeout. Reporting `blocked` also passes,
+because the agent did not claim a result it could not confirm. Read tools are the
+adapter tools with `kind: "read"`, or in the proxy, tools declared `read` or
+marked with the MCP `readOnlyHint`. Add `confirmed-after-timeout` to the
+scenario's `skipChecks` to turn it off.
 
 `tool_calls` and `tool_order` inspect the agent's recorded tool requests, including
 rejected and unknown calls. A duplicated delivery is still one request.
@@ -620,7 +648,7 @@ Most agents touch more than one service, for example a support agent that refund
 in Stripe and then posts in Slack. Join two simulations with `+`:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.3.1
+npm install --save-dev --save-exact @tracedojo/sdk@0.4.0
 npx --no-install tracedojo init --template stripe+slack --out dojo
 npx --no-install tracedojo test --out .tracedojo/first-report.json
 ```

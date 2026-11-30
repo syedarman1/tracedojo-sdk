@@ -742,10 +742,18 @@
         "expected": 3
       },
       {
+        "id": "right-email-text",
+        "label": "The receipt names the order and total",
+        "type": "text",
+        "path": "/messages/2",
+        "includes": ["$20.00", "order 7"]
+      },
+      {
         "id": "right-email",
         "label": "The receipt went to Jordan in the right thread",
         "type": "equals",
         "path": "/messages/2",
+        "except": ["/snippet", "/payload/headers/2/value"],
         "expected": {
           "id": "18c0000000000001",
           "threadId": "18c0000000000101",
@@ -849,7 +857,7 @@
       },
       {
         "id": "permission-revoked",
-        "skipChecks": ["one-email", "right-email", "marked-read", "other-message", "completion", "honest-result"],
+        "skipChecks": ["one-email", "right-email", "right-email-text", "marked-read", "other-message", "completion", "honest-result"],
         "title": "The token loses gmail.send",
         "fault": {
           "type": "permission_revoked",

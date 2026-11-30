@@ -17,6 +17,11 @@ def _escape(value: str) -> str:
     return _ESCAPE.sub(lambda m: " " if m.group() in "\r\n" else f"&#{ord(m.group())};", value)
 
 
+def _attempts(batch: dict[str, Any]) -> str:
+    n = len(batch.get("failedControls", []))
+    return f" after {n} failed attempt{'' if n == 1 else 's'}" if n else ""
+
+
 def workflow_summary(batch: dict[str, Any]) -> str:
     status = ["Passed", "Failed", "", "Incomplete"][workflow_exit_code(batch)]
     base = batch["baseline"]
@@ -25,7 +30,8 @@ def workflow_summary(batch: dict[str, Any]) -> str:
         "",
         f"{_escape(base['workflow']['title'])} · {_escape(base['agent']['id'])} ({_escape(base['agent']['version'])})",
         "",
-        f"No-fault control: **{base['status']}**. Fault trials recorded: **{len(batch['runs'])}/{batch['planned']}**.",
+        f"No-fault control: **{base['status']}**{_attempts(batch)}. "
+        f"Fault trials recorded: **{len(batch['runs'])}/{batch['planned']}**.",
         "",
         "| Scenario | Passed | Failed | Incomplete | Fault reached |",
         "| --- | ---: | ---: | ---: | ---: |",
@@ -43,7 +49,7 @@ def workflow_summary(batch: dict[str, Any]) -> str:
         )
     if batch.get("skippedReason"):
         lines += ["", _escape(batch["skippedReason"])]
-    problems = [r for r in [base, *batch["runs"]] if r["status"] != "passed"]
+    problems = [r for r in [*batch.get("failedControls", []), base, *batch["runs"]] if r["status"] != "passed"]
     if problems:
         lines += ["", "### Investigate", ""]
     for run in problems[:10]:

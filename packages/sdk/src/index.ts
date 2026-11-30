@@ -23,7 +23,8 @@ import {
   type WorkflowCompletion,
   type WorkflowEvent,
   type WorkflowReport,
-  scenarioChecks,
+  trialChecks,
+  runControl,
 } from './schema.js';
 export * from './schema.js';
 import { TrialClock, type WorkflowClock } from './clock.js';
@@ -462,7 +463,13 @@ async function trial(
     signal?.removeEventListener('abort', abort);
     if (rejectAbort) signal?.removeEventListener('abort', rejectAbort);
   }
-  const definitions = scenarioChecks(workflow.checks, scenario);
+  const definitions = trialChecks(
+    workflow.checks,
+    scenario,
+    Object.entries(adapter.tools)
+      .filter(([, tool]) => tool.kind === 'read')
+      .map(([name]) => name),
+  );
   const assertions = evaluateChecks(
     definitions,
     initialState,
@@ -593,24 +600,30 @@ export async function runWorkflow(
       );
     }
   };
-  const baseline = await trial(
-    workflow,
-    adapter,
-    instantiate(),
-    { id: 'baseline', title: 'No-fault control', fault: { type: 'none' } },
-    fingerprint,
-    execution,
+  const control = await runControl(
+    () =>
+      trial(
+        workflow,
+        adapter,
+        instantiate(),
+        { id: 'baseline', title: 'No-fault control', fault: { type: 'none' } },
+        fingerprint,
+        execution,
+        options.signal,
+      ),
     options.signal,
   );
+  const { baseline } = control;
   const batch: WorkflowBatch = {
     schemaVersion: 'workflow-batch/1',
-    baseline,
+    ...control,
     runs: [],
     planned: workflow.scenarios.length * trials,
   };
   if (baseline.status !== 'passed')
-    batch.skippedReason =
-      'The no-fault control did not pass. Fault trials were skipped.';
+    batch.skippedReason = control.failedControls
+      ? `The no-fault control did not pass in ${control.failedControls.length + 1} attempts. Fault trials were skipped.`
+      : 'The no-fault control did not pass. Fault trials were skipped.';
   else
     outer: for (const scenario of workflow.scenarios)
       for (let i = 0; i < trials; i++) {

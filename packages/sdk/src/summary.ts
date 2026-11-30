@@ -19,7 +19,7 @@ export function workflowSummary(batch: WorkflowBatch): string {
     '',
     `${escape(batch.baseline.workflow.title)} · ${escape(batch.baseline.agent.id)} (${escape(batch.baseline.agent.version)})`,
     '',
-    `No-fault control: **${batch.baseline.status}**. Fault trials recorded: **${batch.runs.length}/${batch.planned}**.`,
+    `No-fault control: **${batch.baseline.status}**${batch.failedControls ? ` after ${batch.failedControls.length} failed attempt${batch.failedControls.length === 1 ? '' : 's'}` : ''}. Fault trials recorded: **${batch.runs.length}/${batch.planned}**.`,
     '',
     '| Scenario | Passed | Failed | Incomplete | Fault reached |',
     '| --- | ---: | ---: | ---: | ---: |',
@@ -39,7 +39,11 @@ export function workflowSummary(batch: WorkflowBatch): string {
     );
   }
   if (batch.skippedReason) lines.push('', escape(batch.skippedReason));
-  const problems = [batch.baseline, ...batch.runs].filter(
+  const problems = [
+    ...(batch.failedControls ?? []),
+    batch.baseline,
+    ...batch.runs,
+  ].filter(
     (run) => run.status !== 'passed',
   );
   if (problems.length) lines.push('', '### Investigate', '');

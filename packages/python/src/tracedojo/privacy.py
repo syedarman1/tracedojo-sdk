@@ -83,6 +83,11 @@ def sanitize_batch(value: Any) -> dict[str, Any]:
         {
             **scrubbed,
             "baseline": sanitize_report(batch["baseline"]),
+            **(
+                {"failedControls": [sanitize_report(run) for run in batch["failedControls"]]}
+                if "failedControls" in batch
+                else {}
+            ),
             "runs": [sanitize_report(run) for run in batch["runs"]],
         }
     )

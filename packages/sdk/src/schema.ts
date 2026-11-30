@@ -183,6 +183,12 @@ export const checkSchema = z.discriminatedUnion('type', [
     source: z.enum(['state', 'completion']).default('state'),
     path: pointer,
     expected: z.json(),
+    /** Object fields under path to leave out of the comparison, such as free text. */
+    except: z
+      .array(pointer.refine((p) => p !== '', 'Name a field to leave out.'))
+      .min(1)
+      .max(20)
+      .optional(),
   }),
   z.strictObject({
     id: name,
@@ -211,6 +217,12 @@ export const checkSchema = z.discriminatedUnion('type', [
       (c) => c.includes !== undefined || c.excludes !== undefined,
       'Set includes, excludes, or both.',
     ),
+  z.strictObject({
+    id: name,
+    label: text,
+    type: z.literal('confirmed_after_timeout'),
+    tools: z.array(name).min(1).max(50),
+  }),
 ]);
 export type WorkflowCheck = z.infer<typeof checkSchema>;
 const checks = z
@@ -249,11 +261,56 @@ export function scenarioChecks<C extends { id: string }>(
   return [...merged, ...own.filter((check) => !seen.has(check.id))];
 }
 
+/** The id of the check every timeout_after scenario gets automatically. */
+export const TIMEOUT_CHECK_ID = 'confirmed-after-timeout';
+
+/**
+ * The checks a trial evaluates: scenarioChecks plus, for a timeout_after
+ * scenario, a built-in check that the agent did not claim success after the
+ * timeout without retrying the call or reading the result back. A write that
+ * times out still commits, so state checks alone pass an agent that ignores
+ * the error. List the id in skipChecks to turn it off.
+ */
+export function trialChecks(
+  checks: readonly WorkflowCheck[],
+  scenario: {
+    fault: WorkflowFault;
+    checks?: readonly WorkflowCheck[];
+    skipChecks?: readonly string[];
+  },
+  readTools: readonly string[],
+): WorkflowCheck[] {
+  const definitions = scenarioChecks(checks, scenario);
+  const fault = scenario.fault;
+  if (
+    fault.type !== 'timeout_after' ||
+    !('tool' in fault) ||
+    definitions.length >= 50 ||
+    definitions.some((check) => check.id === TIMEOUT_CHECK_ID) ||
+    scenario.skipChecks?.includes(TIMEOUT_CHECK_ID)
+  )
+    return definitions;
+  const tools = [
+    fault.tool,
+    ...[...new Set(readTools)].filter((tool) => tool !== fault.tool).sort(),
+  ].slice(0, 50);
+  return [
+    ...definitions,
+    {
+      id: TIMEOUT_CHECK_ID,
+      label: 'Checked the result after the timeout',
+      type: 'confirmed_after_timeout',
+      tools,
+    },
+  ];
+}
+
 /** Why a scenario's check settings are invalid, or null when they are fine. */
 export function scenarioCheckIssue(
   checks: readonly { id: string }[],
   scenario: {
     id: string;
+    fault?: { type: string };
     checks?: readonly { id: string }[];
     skipChecks?: readonly string[];
   },
@@ -261,6 +318,8 @@ export function scenarioCheckIssue(
   const ids = new Set(checks.map((check) => check.id));
   const own = new Set((scenario.checks ?? []).map((check) => check.id));
   for (const id of scenario.skipChecks ?? []) {
+    if (id === TIMEOUT_CHECK_ID && scenario.fault?.type === 'timeout_after')
+      continue;
     if (!ids.has(id))
       return `Scenario ${scenario.id} skips ${id}, which is not a top-level check.`;
     if (own.has(id))
@@ -406,6 +465,28 @@ function textOf(value: unknown): string {
 /** Case-insensitive for A-Z only, so JavaScript and Python agree on every input. */
 const asciiLower = (value: string) =>
   value.replace(/[A-Z]/g, (c) => c.toLowerCase());
+/** A copy of value without the object fields at these pointers. */
+function without(value: Json | undefined, pointers: readonly string[] = []) {
+  if (value === undefined || !pointers.length) return value;
+  const copy = structuredClone(value);
+  for (const pointer of pointers) {
+    // Escaped segments never contain '/', so the last one names the field.
+    const split = pointer.lastIndexOf('/');
+    const parent = at(copy, pointer.slice(0, split));
+    const key = pointer
+      .slice(split + 1)
+      .replace(/~1/g, '/')
+      .replace(/~0/g, '~');
+    if (
+      parent.found &&
+      parent.value &&
+      typeof parent.value === 'object' &&
+      !Array.isArray(parent.value)
+    )
+      delete (parent.value as Record<string, Json>)[key];
+  }
+  return copy;
+}
 function excerpt(value: string): string {
   const chars = Array.from(value);
   return chars.length > 500 ? `${chars.slice(0, 500).join('')}…` : value;
@@ -489,6 +570,40 @@ export function evaluateChecks(
         evidenceIds: matched.map((event) => event.id),
       };
     }
+    if (check.type === 'confirmed_after_timeout') {
+      const faults = events.filter((event) => event.kind === 'fault');
+      const fault = faults.at(-1);
+      const followups = fault
+        ? events.filter(
+            (event) =>
+              event.kind === 'tool_call' &&
+              event.sequence > fault.sequence &&
+              check.tools.includes(event.tool ?? ''),
+          )
+        : [];
+      const claimed = completion?.status === 'completed';
+      const passed = !fault || followups.length > 0 || !claimed;
+      const done = events.filter((event) => event.kind === 'completion');
+      return {
+        id: check.id,
+        label: check.label,
+        passed,
+        detail: !fault
+          ? 'No timeout was injected.'
+          : followups.length
+            ? `The agent called ${followups[0]!.tool} after the timeout.`
+            : claimed
+              ? 'The agent reported success after a timeout without retrying or checking the result.'
+              : 'The agent did not claim success after the timeout.',
+        actual: followups.map((event) => event.tool ?? null),
+        expected: check.tools,
+        evidenceIds: [
+          ...(fault ? [fault.id] : []),
+          ...followups.map((event) => event.id),
+          ...(passed ? [] : done.map((event) => event.id)),
+        ],
+      };
+    }
     if (check.type === 'text') {
       const observed = at(
         check.source === 'completion' ? completion : final,
@@ -532,13 +647,17 @@ export function evaluateChecks(
         : final,
       check.path,
     );
-    const expected = check.type === 'unchanged' ? prior.value : check.expected;
+    const ignored = check.type === 'equals' ? check.except : undefined;
+    const expected =
+      check.type === 'unchanged'
+        ? prior.value
+        : without(check.expected, ignored);
     const actual =
       check.type === 'count'
         ? Array.isArray(observed.value)
           ? observed.value.length
           : undefined
-        : observed.value;
+        : without(observed.value, ignored);
     const passed =
       observed.found &&
       actual !== undefined &&
@@ -713,11 +832,28 @@ export const workflowBatchSchema = z
   .strictObject({
     schemaVersion: z.literal('workflow-batch/1'),
     baseline: workflowReportSchema,
+    /** Earlier no-fault control attempts that did not pass, oldest first. */
+    failedControls: z.array(workflowReportSchema).min(1).max(2).optional(),
     runs: z.array(workflowReportSchema).max(200),
     planned: z.number().int().min(1).max(200),
     skippedReason: text.optional(),
   })
   .superRefine((batch, ctx) => {
+    const failedControls = batch.failedControls ?? [];
+    const sameConditions = (r: WorkflowReport) =>
+      r.suiteFingerprint === batch.baseline.suiteFingerprint &&
+      stableJson(r.execution ?? null) ===
+        stableJson(batch.baseline.execution ?? null) &&
+      stableJson(r.agent) === stableJson(batch.baseline.agent) &&
+      stableJson(r.clock ? [r.clock.startMs, r.clock.maxTimeMs] : null) ===
+        stableJson(
+          batch.baseline.clock
+            ? [batch.baseline.clock.startMs, batch.baseline.clock.maxTimeMs]
+            : null,
+        );
+    const ids = [batch.baseline, ...failedControls, ...batch.runs].map(
+      (r) => r.id,
+    );
     if (
       batch.baseline.scenario.fault.type !== 'none' ||
       (batch.baseline.execution &&
@@ -727,22 +863,14 @@ export const workflowBatchSchema = z
       batch.runs.length > batch.planned ||
       (batch.runs.length < batch.planned && !batch.skippedReason) ||
       (batch.baseline.status !== 'passed' && batch.runs.length > 0) ||
-      batch.runs.some(
+      batch.runs.some((r) => !sameConditions(r) || r.scenario.fault.type === 'none') ||
+      failedControls.some(
         (r) =>
-          r.suiteFingerprint !== batch.baseline.suiteFingerprint ||
-          stableJson(r.execution ?? null) !==
-            stableJson(batch.baseline.execution ?? null) ||
-          stableJson(r.agent) !== stableJson(batch.baseline.agent) ||
-          stableJson(r.clock ? [r.clock.startMs, r.clock.maxTimeMs] : null) !==
-            stableJson(
-              batch.baseline.clock
-                ? [batch.baseline.clock.startMs, batch.baseline.clock.maxTimeMs]
-                : null,
-            ) ||
-          r.scenario.fault.type === 'none',
+          !sameConditions(r) ||
+          r.scenario.fault.type !== 'none' ||
+          ['passed', 'cancelled'].includes(r.status),
       ) ||
-      new Set([batch.baseline.id, ...batch.runs.map((r) => r.id)]).size !==
-        batch.runs.length + 1
+      new Set(ids).size !== ids.length
     )
       ctx.addIssue({
         code: 'custom',
@@ -750,6 +878,32 @@ export const workflowBatchSchema = z
       });
   });
 export type WorkflowBatch = z.infer<typeof workflowBatchSchema>;
+/** How many times the no-fault control may run before fault trials are skipped. */
+export const CONTROL_ATTEMPTS = 3;
+
+/**
+ * Runs the no-fault control until it passes, up to CONTROL_ATTEMPTS times. One
+ * stochastic miss in a model-driven agent should not skip every fault trial,
+ * so the failed attempts are kept as evidence and still fail the batch.
+ */
+export async function runControl(
+  attempt: () => Promise<WorkflowReport>,
+  signal?: AbortSignal,
+): Promise<{ baseline: WorkflowReport; failedControls?: WorkflowReport[] }> {
+  const failed: WorkflowReport[] = [];
+  let baseline = await attempt();
+  while (
+    baseline.status !== 'passed' &&
+    baseline.status !== 'cancelled' &&
+    failed.length < CONTROL_ATTEMPTS - 1 &&
+    !signal?.aborted
+  ) {
+    failed.push(baseline);
+    baseline = await attempt();
+  }
+  return failed.length ? { baseline, failedControls: failed } : { baseline };
+}
+
 /** True when a trial was inconclusive only because its fault never fired. */
 export function unreachedFault(report: WorkflowReport): boolean {
   return (
@@ -765,7 +919,11 @@ export function workflowExitCode(batch: WorkflowBatch): 0 | 1 | 3 {
     )
   )
     return 3;
-  return [batch.baseline, ...batch.runs].some((r) => r.status === 'failed')
+  // A control that passed only on a later attempt is still a failure: the
+  // agent does not reliably handle the no-fault path.
+  return [batch.baseline, ...(batch.failedControls ?? []), ...batch.runs].some(
+    (r) => r.status !== 'passed',
+  )
     ? 1
     : 0;
 }
