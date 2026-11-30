@@ -13,15 +13,15 @@ Use Node 22.23.1 or later (the repository itself pins 22.23.1).
 For a quick start in an empty directory:
 
 ```sh
-npx tracedojo@0.3.0 init
-npx tracedojo@0.3.0 test
-npx tracedojo@0.3.0 demo
+npx tracedojo@0.3.1 init
+npx tracedojo@0.3.1 test
+npx tracedojo@0.3.1 demo
 ```
 
 For reproducible CI, use an existing npm project or run `npm init -y` first:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.4.0
+npm install --save-dev --save-exact @tracedojo/sdk@0.4.1
 npx --no-install tracedojo init --ci
 npx --no-install tracedojo test --out .tracedojo/first-report.json
 ```
@@ -37,7 +37,7 @@ setup rolls back its new files and preserves existing files. Use `init` without
 existing workflow. `--out tests/dojo` chooses another starter directory; pass the
 matching `--config` and `--adapter` paths to `test`.
 
-To see a complete failure and fix immediately, run `npx tracedojo@0.3.0 demo`.
+To see a complete failure and fix immediately, run `npx tracedojo@0.3.1 demo`.
 It saves `before.json` and `after.json` in a new directory under `.tracedojo/`.
 Import both in the Workflows page. This scripted demo requires no model key
 or repository checkout.
@@ -152,9 +152,10 @@ and independent outcome checks; recorded outputs are not correctness guarantees.
 Model requests use your provider account and may incur charges. Start with one
 control and one fault, inspect the resulting evidence, then expand the suite.
 
-Each trial stops after `limits.timeoutMs`, which defaults to 5 seconds for scripted
-agents. A model-backed loop usually needs longer, so set it in `workflow.json`, for
-example `"limits": { "timeoutMs": 120000 }`. It accepts up to 30 minutes.
+Each trial stops after `limits.timeoutMs`, which defaults to 2 minutes, the same
+as `proxy`. That is enough for a short model-backed loop. Raise it in
+`workflow.json` for longer ones, for example `"limits": { "timeoutMs": 600000 }`.
+It accepts up to 30 minutes. Before 0.4.1 the default was 5 seconds.
 
 If you use a shipped simulation, `stripe.toolDefinitions()` returns each tool's
 name, description and a plain JSON Schema for its arguments, ready to pass to
@@ -648,7 +649,7 @@ Most agents touch more than one service, for example a support agent that refund
 in Stripe and then posts in Slack. Join two simulations with `+`:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.4.0
+npm install --save-dev --save-exact @tracedojo/sdk@0.4.1
 npx --no-install tracedojo init --template stripe+slack --out dojo
 npx --no-install tracedojo test --out .tracedojo/first-report.json
 ```
@@ -793,7 +794,7 @@ security attestation of untrusted PR code.
   means the command's checks passed, not a guarantee of production reliability.
 - **Control fails:** fix ordinary execution before interpreting resilience. No
   fault trials run until the control passes.
-- **Trials time out with a real model:** raise `limits.timeoutMs` (default 5000,
+- **Trials time out with a real model:** raise `limits.timeoutMs` (default 120000,
   up to 1800000).
 - **Fault not reached:** target a tool and occurrence the agent actually calls;
   skipped faults do not establish recovery.
