@@ -18,6 +18,15 @@ inputs:
   report:
     description: New report output path; existing files are never overwritten
     default: .tracedojo/action-report.json
+  upload-token:
+    description: TraceDojo upload token (td_upload_...). Pass it from a secret. When empty, nothing is uploaded.
+    default: ""
+  project:
+    description: TraceDojo project ID to upload the report to. Required with upload-token.
+    default: ""
+  url:
+    description: TraceDojo origin to upload to
+    default: https://tracedojo.com
 outputs:
   report:
     description: Absolute path of the requested report (may be absent after setup failure)
@@ -26,10 +35,13 @@ runs:
   using: composite
   steps:
     - id: test
-      # TraceDojo Action v1.0.0; upgrade this reviewed pin to adopt action fixes.
-      uses: syedarman1/tracedojo-action@839a83c3dcfa490884a2c1092d301f8fed2148bb
+      # TraceDojo Action v1.1.0; upgrade this reviewed pin to adopt action fixes.
+      uses: syedarman1/tracedojo-action@4f7fac50e10e615ba1b97e70eb087d617343d617
       with:
         config: ${{ inputs.config }}
         adapter: ${{ inputs.adapter }}
         trials: ${{ inputs.trials }}
         report: ${{ inputs.report }}
+        upload-token: ${{ inputs.upload-token }}
+        project: ${{ inputs.project }}
+        url: ${{ inputs.url }}
