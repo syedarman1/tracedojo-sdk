@@ -75,16 +75,43 @@ every fault trial. The failed attempts are saved in the batch's
 not reliably complete the task without faults. Five scenarios test lost confirmation, timeout
 before execution, service unavailability, malformed response, and revoked access.
 
-1. Run the starter. Expect a passing control and five passing fault trials.
+These commands use `npx tracedojo@0.3.1`, the same package as `init` above.
+`npx --no-install` does not download it. Use that flag only after
+`@tracedojo/sdk` is installed in the project (see Troubleshooting).
+
+1. Run the starter and keep the passing report:
+
+   ```sh
+   npx tracedojo@0.3.1 test --out .tracedojo/passing.json
+   ```
+
+   Expect a passing control and five passing fault trials. The command exits 0.
 2. In `dojo/adapter.mjs`, inside the `reserve_slot` call, replace `operationKey,`
    with `operationKey: String(attempt),`.
-3. Run `npx --no-install tracedojo test`. It exits 1 because lost confirmation
-   causes a duplicate booking. The report is still saved.
-4. Import both reports on the Workflows page. Select the failed lost-confirmation
-   run, expand **Exactly one booking**, and open its supporting events. The
-   evaluator shows that the first write committed even though confirmation was lost.
-5. Restore `operationKey,`, run again, and compare the same scenario before and
-   after the fix. Both runs must have matching workflow conditions.
+3. Run the suite again into a new file:
+
+   ```sh
+   npx tracedojo@0.3.1 test --out .tracedojo/broken.json
+   ```
+
+   It exits 1. Two scenarios fail, and each leaves two bookings: lost confirmation
+   and malformed response. The control and the other three scenarios still pass.
+   The report is still saved.
+4. Import the passing and broken reports on the Workflows page. In the broken
+   report, select lost confirmation, expand **Exactly one booking**, and open
+   its supporting events. The evaluator shows that the first write committed
+   even though confirmation was lost. Malformed response fails that same check.
+5. Restore `operationKey,`, run again, and compare the broken report with the
+   fixed one. The workflow conditions match, so the comparison is valid:
+
+   ```sh
+   npx tracedojo@0.3.1 test --out .tracedojo/fixed.json
+   npx tracedojo@0.3.1 compare --base .tracedojo/broken.json --candidate .tracedojo/fixed.json --out .tracedojo/comparison.json --summary .tracedojo/comparison.md
+   ```
+
+   `compare` exits 0. Lost confirmation and malformed response are improvements;
+   the other scenarios are unchanged. A mismatch in task, checks, initial state,
+   or fault schedule exits 3 instead of a pass.
 
 Default report names are unique under `.tracedojo/reports/`. Explicit `--out` and
 `--summary` destinations must be new; collisions are rejected before loading the
@@ -784,6 +811,14 @@ security attestation of untrusted PR code.
   with the pinned published SDK dependency. If using the optional local archive
   installation, commit that archive too. Avoid local directory links. Validate
   with `npm ci` in a fresh checkout.
+- **`npx --no-install tracedojo` cannot start:** `--no-install` never downloads
+  a missing package. Right after `npx tracedojo@0.3.1 init`, the project has no
+  local `tracedojo` binary, so the command stops with
+  `npx canceled due to missing packages and no YES option: ["tracedojo@0.3.1"]`.
+  Use `npx tracedojo@0.3.1 test` and `npx tracedojo@0.3.1 compare` until you
+  install the SDK. After
+  `npm install --save-dev --save-exact @tracedojo/sdk@0.4.1`,
+  `npx --no-install tracedojo` runs that local binary.
 
 ### Incomplete or failed runs
 
