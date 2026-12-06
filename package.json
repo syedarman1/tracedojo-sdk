@@ -18,9 +18,9 @@
     "test:npx-install": "node scripts/test-npx-install.mjs"
   },
   "devDependencies": {
-    "@langchain/core": "1.2.11",
-    "@types/node": "22.20.2",
-    "tsx": "4.23.13",
+    "@langchain/core": "1.2.20",
+    "@types/node": "22.20.7",
+    "tsx": "4.23.15",
     "typescript": "6.0.3"
   },
   "dependencies": {
