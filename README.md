@@ -175,7 +175,7 @@ The two setups decide pass and fail differently:
 
 ## Developing the SDK
 
-Node 22.23.1 or later; CI tests Node 22.23.1 and 24.
+Node 22.23.1 or later; CI tests Node 22.23.1, 24, and 26.
 
 ```sh
 npm ci
@@ -185,7 +185,8 @@ npm run test:npx-install
 ```
 
 The Python SDK's tests, including cross-language parity tests against the built
-JavaScript SDK (run `npm run build` first):
+JavaScript SDK (run `npm run build` first). CI runs them on Python 3.10, 3.13,
+and 3.14:
 
 ```sh
 cd packages/python
