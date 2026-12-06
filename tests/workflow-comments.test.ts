@@ -2,7 +2,7 @@
 // Copyright 2026 Syed Arman
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const require = createRequire(import.meta.url);
@@ -208,16 +208,30 @@ test('repository runs the same trusted commenter shipped with the SDK', async ()
     workflow,
     /ref: \$\{\{ github.event.repository.default_branch \}\}/,
   );
-  assert.match(workflow, /uses: actions\/checkout@v7/);
-  assert.match(workflow, /uses: actions\/download-artifact@v8/);
-  assert.match(workflow, /uses: actions\/github-script@v9/);
-  assert.doesNotMatch(workflow, /npm ci|pull_request_target|head.sha|@v4\b/);
+  assert.doesNotMatch(workflow, /npm ci|pull_request_target|head\.sha/);
   const execution = await readFile('packages/sdk/templates/ci.yml', 'utf8');
-  assert.doesNotMatch(execution, /pull-requests: write|@v4\b/);
+  assert.doesNotMatch(execution, /pull-requests: write/);
   assert.match(execution, /head_sha: context.payload.pull_request.base.sha/);
-  assert.match(execution, /uses: actions\/checkout@v7/);
-  assert.match(execution, /uses: actions\/setup-node@v7/);
-  assert.match(execution, /uses: actions\/github-script@v9/);
-  assert.match(execution, /uses: actions\/download-artifact@v8/);
-  assert.match(execution, /uses: actions\/upload-artifact@v7/);
+  const workflows = (await readdir('.github/workflows'))
+    .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'))
+    .map((name) => `.github/workflows/${name}`);
+  for (const file of [
+    ...workflows,
+    'packages/sdk/templates/ci.yml',
+    'packages/sdk/templates/ci-comment.yml',
+  ]) {
+    const source = await readFile(file, 'utf8');
+    const refs = [...source.matchAll(/^\s*-?\s*uses:\s*(\S+)/gm)].map(
+      (match) => match[1]!,
+    );
+    assert.ok(refs.length > 0, `${file} declares an action`);
+    for (const ref of refs) {
+      if (ref.startsWith('./') || ref.startsWith('../')) continue;
+      assert.match(
+        ref,
+        /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+@[0-9a-f]{40}$/,
+        `${file} pins ${ref} to a full commit SHA`,
+      );
+    }
+  }
 });
