@@ -15,11 +15,16 @@ saves a new report in `.tracedojo/reports/`. Add `.tracedojo/` to your repositor
 
 The starter passes five failure scenarios. In `adapter.mjs`, inside the call to
 `reserve_slot`, replace the `operationKey,` argument with
-`operationKey: String(attempt),`. Run the command again with a new `--out` path.
+`operationKey: String(attempt),`. Run again with `--out .tracedojo/broken.json`.
 Lost confirmation and a malformed response each leave two bookings, so the
-command exits with code 1. Restore `operationKey,` and run again. The
-[setup guide](https://tracedojo.com/docs) shows the `compare` command for those
-two reports.
+command exits with code 1. Restore `operationKey,`, run with
+`--out .tracedojo/fixed.json`, and compare those reports:
+
+```sh
+npx --no-install tracedojo compare --base .tracedojo/broken.json --candidate .tracedojo/fixed.json --out .tracedojo/comparison.json --summary .tracedojo/comparison.md
+```
+
+The [setup guide](https://tracedojo.com/docs) walks through the same steps.
 
 Import each report on the TraceDojo Workflows page. Select lost confirmation
 or the malformed response, open its failed check, and view the supporting
