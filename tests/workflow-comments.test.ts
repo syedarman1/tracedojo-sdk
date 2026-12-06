@@ -208,8 +208,16 @@ test('repository runs the same trusted commenter shipped with the SDK', async ()
     workflow,
     /ref: \$\{\{ github.event.repository.default_branch \}\}/,
   );
-  assert.doesNotMatch(workflow, /npm ci|pull_request_target|head.sha/);
+  assert.match(workflow, /uses: actions\/checkout@v7/);
+  assert.match(workflow, /uses: actions\/download-artifact@v8/);
+  assert.match(workflow, /uses: actions\/github-script@v9/);
+  assert.doesNotMatch(workflow, /npm ci|pull_request_target|head.sha|@v4\b/);
   const execution = await readFile('packages/sdk/templates/ci.yml', 'utf8');
-  assert.doesNotMatch(execution, /pull-requests: write/);
+  assert.doesNotMatch(execution, /pull-requests: write|@v4\b/);
   assert.match(execution, /head_sha: context.payload.pull_request.base.sha/);
+  assert.match(execution, /uses: actions\/checkout@v7/);
+  assert.match(execution, /uses: actions\/setup-node@v7/);
+  assert.match(execution, /uses: actions\/github-script@v9/);
+  assert.match(execution, /uses: actions\/download-artifact@v8/);
+  assert.match(execution, /uses: actions\/upload-artifact@v7/);
 });
