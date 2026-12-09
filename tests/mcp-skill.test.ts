@@ -2,7 +2,7 @@
 // Copyright 2026 Syed Arman
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -32,12 +32,16 @@ test('skill installs and refuses to overwrite', async () => {
   }
 });
 
-test('package ships the skill', () => {
-  const pack = spawnSync('npm', ['pack', '--dry-run', '--json'], {
+test('package ships the skill without rebuilding dist', async () => {
+  // Other test files run the built CLI in parallel; a rebuild here would
+  // rewrite dist under them (prepack runs even with --dry-run).
+  const built = (await stat(cli)).mtimeMs;
+  const pack = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
     cwd: resolve('packages/sdk'),
     encoding: 'utf8',
   });
   assert.equal(pack.status, 0, pack.stderr);
   const files = JSON.parse(pack.stdout)[0].files.map((f: { path: string }) => f.path);
   assert.ok(files.includes('skills/prove-the-fix/SKILL.md'));
+  assert.equal((await stat(cli)).mtimeMs, built);
 });
