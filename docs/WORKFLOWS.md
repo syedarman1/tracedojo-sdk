@@ -627,12 +627,43 @@ The CLI prints a link to the project. Upload retries preserve local evidence and
 deduplicate the same reports. Tokens can be revoked in project settings. Never
 commit credentials or include them in workflow configurations.
 
-## Start from a LangSmith trace
+## Start from a production trace
 
-Import one complete JSON trace containing its root and tool spans:
+`tracedojo import` and `tracedojo replay` read one complete trace in any of these
+formats. The format is detected from the file; pass `--format` to choose it.
+
+| `--format`  | Input |
+| ----------- | ----- |
+| `langsmith` | A nested run or a `listRuns` export with exactly one root run. |
+| `otel`      | OTLP JSON (`resourceSpans`), or JSON Lines of OTLP documents as the collector's file exporter writes them. Tool spans are those with `gen_ai.operation.name` = `execute_tool` (arguments in `gen_ai.tool.call.arguments`, result in `gen_ai.tool.call.result`) or OpenInference `openinference.span.kind` = `TOOL` (`tool.name`, `input.value`, `output.value`). An error status marks a failed call. The task comes from the root span's `tracedojo.task` or `input.value`, or the first user message in `gen_ai.input.messages`. |
+| `json`      | `{ "task": "...", "calls": [{ "name", "arguments", "result", "error" }] }` (also `input`/`inputs`/`args` and `output`/`outputs`), a bare array of calls, or a `messages` transcript in the OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages shape. Tool calls are paired with their results by id. |
+
+All formats accept one trace of up to 500 spans or tool calls, and every draft is
+redacted with the same patterns as reports.
+
+### Replay a trace in one step
 
 ```sh
-npx --no-install tracedojo import-langsmith trace.json --out imported-dojo
+npx --no-install tracedojo replay trace.json --out replay-report.json
+```
+
+`replay` imports the trace, writes a playback scaffold to a temporary directory,
+and runs it like `tracedojo test`: a no-fault control that replays the recorded
+calls in order, then a timeout before the first call. That scenario passes when
+playback reports the interruption instead of claiming completion, so a trace
+with successful, unambiguous outputs exits 0. A recorded error, a missing output,
+or the same inputs returning different results block the control (exit 3) until
+those tools are implemented. `--out`, `--summary`, and `--commit` work as for
+`test`. Pass `--dojo DIR` to keep the scaffold; `tracedojo test` on that directory
+reproduces the same report.
+
+Replay proves the recorded calls play back. It does not run your agent or check
+application correctness. No model or service is contacted.
+
+### Turn a trace into a test
+
+```sh
+npx --no-install tracedojo import trace.json --out imported-dojo
 npx --no-install tracedojo test --config imported-dojo/workflow.json --adapter imported-dojo/adapter.mjs
 ```
 
@@ -650,9 +681,10 @@ Review write/read classifications before choosing write faults. Export order is
 preserved when timestamps are incomplete; playback does not reconstruct parallel
 scheduling. No model or service is contacted by the generated code.
 
-The dashboard still produces a review draft. For the same JSON-only output from
-the CLI, use `import-langsmith trace.json --draft-only --out trace-draft.json`.
-Direct LangSmith API synchronization is not implemented.
+The dashboard still produces a review draft from LangSmith exports. For the same
+JSON-only output from the CLI, use `import trace.json --draft-only --out
+trace-draft.json`. `import-langsmith` remains as `import --format langsmith`.
+Direct LangSmith or OpenTelemetry collector synchronization is not implemented.
 
 For complete stateful examples, run `npx --no-install tracedojo templates`, then
 `npx --no-install tracedojo init --template refunds --out dojo`. Ten worlds cover calendar,
