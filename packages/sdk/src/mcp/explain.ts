@@ -42,7 +42,7 @@ export function explainFailures(batchInput: unknown, scenarioId?: string): strin
     lines.push(
       fault.type === 'none'
         ? 'Fault: none (control).'
-        : `Fault: ${fault.type} on ${fault.tool}, ${run.fault.triggered ? 'triggered' : 'not triggered'}.`,
+        : `Fault: ${fault.type} on ${"tool" in fault ? fault.tool : "the model"}, ${run.fault.triggered ? 'triggered' : 'not triggered'}.`,
     );
     if (run.issue) lines.push(`Issue: ${run.issue}.`);
     lines.push('Failed checks:');
