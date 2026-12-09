@@ -4,6 +4,7 @@
 import { readFile } from "node:fs/promises";
 import { parseWorkflow, type Json, type State } from "./schema.js";
 import { loadSimulation, simulationIds } from "./simulations.js";
+import { faultPackIds, loadFaultPack } from "./fault-packs.js";
 
 interface World {
   id: string;
@@ -173,9 +174,10 @@ export const simulationWorlds = simulationIds.map((id) => {
 /** Every id `init --template` accepts. */
 export const templateWorlds = [...starterWorlds, ...simulationWorlds];
 
-function simulationFiles(id: string): Record<string, string> {
+function simulationFiles(id: string, faultPack = false): Record<string, string> {
   const sim = loadSimulation(id);
   const { spec } = sim;
+  const pack = faultPack ? loadFaultPack(id) : undefined;
   const adapter = `// SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Syed Arman
 
@@ -204,7 +206,22 @@ npx --no-install tracedojo test --config PATH/workflow.json --adapter PATH/adapt
 \`\`\`
 
 Replace PATH with this directory. Eight scenarios cover a lost confirmation, a request timeout, temporary unavailability, a truncated response, revoked permission, duplicate delivery, a stale read and prompt injection.
+${
+  pack
+    ? `
+## ${pack.title}
 
+This workflow also includes the ${spec.title} fault pack: ${pack.scenarios.length} errors the real service returns, injected with the \`service_error\` fault. "Applied" errors arrive after the write committed, so the outcome is ambiguous to the agent.
+
+${pack.scenarios
+  .map(
+    (s) =>
+      `- \`${s.id}\`: ${s.title}. ${s.why}${s.expect === "blocked" ? " Expected outcome: nothing changes and the agent reports it is blocked." : ""} Source: ${s.source}${s.verified ? "" : " (exact code or message not confirmed in official docs)"}`,
+  )
+  .join("\n")}
+`
+    : ""
+}
 ## Tools
 
 ${Object.entries(spec.tools)
@@ -219,12 +236,12 @@ In \`adapter.mjs\`, change \`createAgent('fixed')\` to \`createAgent('broken')\`
 
 Shapes, idempotency and error codes follow ${spec.api.docs}. Errors marked \`verified: false\` in the spec were not confirmed against official documentation. See docs/SIMULATIONS.md in the TraceDojo SDK repository for fidelity notes and deviations.
 
-If your agent also uses another service, combine two simulations: \`npx tracedojo init --template ${id}+${id === "slack" ? "stripe" : "slack"}\` (any two of the 14 work).
+If your agent also uses another service, combine two simulations: \`npx tracedojo init --template ${id}+${id === "slack" ? "stripe" : "slack"}\` (any two of the ${simulationIds.length} work).
 
 Local adapters are trusted code, not sandboxed. Add .tracedojo/ to .gitignore; reports can contain application data.
 `;
   return {
-    "workflow.json": JSON.stringify(sim.workflow(), null, 2) + "\n",
+    "workflow.json": JSON.stringify(sim.workflow({ faultPack }), null, 2) + "\n",
     "adapter.mjs": adapter,
     "README.md": readme,
   };
@@ -433,9 +450,16 @@ Local adapters are trusted code, not sandboxed. Add .tracedojo/ to .gitignore; r
   };
 }
 
-export async function worldFiles(id: string): Promise<Record<string, string>> {
+export async function worldFiles(
+  id: string,
+  options: { faultPack?: boolean } = {},
+): Promise<Record<string, string>> {
+  if (options.faultPack && !faultPackIds.includes(id))
+    throw new Error(
+      `--fault-pack works with one simulation template that has a pack: ${faultPackIds.join(", ")}.`,
+    );
   if (id.includes("+")) return combinedSimulationFiles(id.split("+"));
-  if (simulationIds.includes(id)) return simulationFiles(id);
+  if (simulationIds.includes(id)) return simulationFiles(id, options.faultPack);
   if (faultWorlds.some((world) => world.id === id)) {
     const files: Record<string, string> = {};
     for (const name of ["workflow.json", "adapter.mjs", "README.md"])

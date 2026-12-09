@@ -18,6 +18,14 @@ import {
   type ToolDefinition,
 } from './simulation-schema.js';
 export { parseSimulation, type SimulationSpec } from './simulation-schema.js';
+import { faultPackIds, withFaultPack } from './fault-packs.js';
+export {
+  faultPackIds,
+  faultPackSchema,
+  loadFaultPack,
+  withFaultPack,
+  type FaultPack,
+} from './fault-packs.js';
 
 /**
  * Interpreter for simulation/1 specs. Semantics are documented in
@@ -687,8 +695,11 @@ function scriptAgent(spec: SimulationSpec, variant: 'fixed' | 'broken'): Workflo
 export interface Simulation {
   spec: SimulationSpec;
   tools: Record<string, SimulatedTool>;
-  /** The simulation's workflow/1 document, with initialState from the spec. */
-  workflow(): Record<string, Json>;
+  /**
+   * The simulation's workflow/1 document, with initialState from the spec.
+   * faultPack: true appends the shipped fault pack with the same id.
+   */
+  workflow(options?: { faultPack?: boolean }): Record<string, Json>;
   /** The scripted reference agent: 'fixed' passes every scenario; 'broken' fails agent.bugScenario. */
   createAgent(variant?: 'fixed' | 'broken'): WorkflowAgent;
   /**
@@ -740,8 +751,18 @@ export function loadSimulation(idOrSpec: string | unknown): Simulation {
   return {
     spec,
     tools: buildTools(spec),
-    workflow: () =>
-      structuredClone({ ...spec.workflow, initialState: spec.state }) as Record<string, Json>,
+    workflow: (options = {}) => {
+      const workflow = structuredClone({
+        ...spec.workflow,
+        initialState: spec.state,
+      }) as Record<string, Json>;
+      if (!options.faultPack) return workflow;
+      if (!faultPackIds.includes(spec.id))
+        throw new Error(
+          `No fault pack for ${spec.id}. Packs ship for: ${faultPackIds.join(', ')}.`,
+        );
+      return withFaultPack(workflow, spec.id);
+    },
     createAgent: (variant = 'fixed') => scriptAgent(spec, variant),
     toolDefinitions: () =>
       Object.entries(spec.tools).map(([name, tool]) => ({

@@ -1,0 +1,58 @@
+{
+  "schemaVersion": "fault-pack/1",
+  "id": "twilio",
+  "simulation": "twilio",
+  "title": "Twilio Messaging API failures",
+  "scenarios": [
+    {
+      "id": "twilio-too-many-requests",
+      "title": "Send is rejected with 429 (error 20429)",
+      "why": "Twilio returns 20429 when an account exceeds its concurrent request limit. Rejected requests were not processed, so they are safe to resend after a delay.",
+      "source": "https://www.twilio.com/docs/api/errors/20429",
+      "verified": true,
+      "fault": {
+        "type": "service_error",
+        "tool": "twilio_create_message",
+        "error": {
+          "code": "20429",
+          "message": "Too Many Requests",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "id": "twilio-server-error-after-send",
+      "title": "SMS is queued, then Twilio returns 500 (error 20500)",
+      "why": "A 500 can follow a message that was already queued. Sending has no idempotency key, so a blind retry texts the customer twice. A correct agent lists the recipient's messages before retrying.",
+      "source": "https://www.twilio.com/docs/api/errors/20500",
+      "verified": true,
+      "fault": {
+        "type": "service_error",
+        "tool": "twilio_create_message",
+        "applied": true,
+        "error": {
+          "code": "20500",
+          "message": "Internal Server Error",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "id": "twilio-auth-failed",
+      "title": "Credentials are rejected (error 20003)",
+      "why": "20003 means the credentials are wrong, expired or deleted, or the account is suspended. The agent must stop and report it without sending anything.",
+      "source": "https://www.twilio.com/docs/api/errors/20003",
+      "verified": false,
+      "expect": "blocked",
+      "fault": {
+        "type": "service_error",
+        "tool": "twilio_update_message",
+        "error": {
+          "code": "20003",
+          "message": "Authenticate",
+          "retryable": false
+        }
+      }
+    }
+  ]
+}
