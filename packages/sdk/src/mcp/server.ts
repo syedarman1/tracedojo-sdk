@@ -70,7 +70,7 @@ export function serveMcp(
             capabilities: { tools: {} },
             serverInfo: { name: 'tracedojo', version },
             instructions:
-              "Run this repository's TraceDojo suite to reproduce agent failures under controlled tool faults, explain them, and compare reports before and after a fix.",
+              "Run this repository's TraceDojo suite to reproduce agent failures under controlled tool faults, explain them, compare reports before and after a fix, and find the commit where a scenario started failing.",
           });
           return;
         }
