@@ -5,7 +5,7 @@
 import { parseArgs } from "node:util";
 import { mkdir, open, readFile, stat, unlink } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import {
   runWorkflow,
@@ -30,6 +30,7 @@ import { templateWorlds } from "./worlds.js";
 import { createLangSmithStarter } from "./langsmith-starter.js";
 import { writeFaultMatrix, testFaultMatrix } from "./matrix-cli.js";
 import type { MatrixOptions } from "./matrix.js";
+import { serveMcp } from "./mcp/server.js";
 import { connectStdio, DEFAULT_PROXY_PORT, runProxy } from "./proxy/run.js";
 import {
   compareWorkflowBatches,
@@ -54,6 +55,8 @@ const help = `TraceDojo — test your agent against controlled tool failures
   tracedojo proxy connect booking
   tracedojo compare --base main-report.json --candidate pr-report.json --out comparison.json --summary comparison.md
   tracedojo import-langsmith trace.json --out imported-dojo
+  tracedojo mcp                                         # tools for Claude Code or Cursor
+  tracedojo skill                                       # install the prove-the-fix skill
   tracedojo import-langsmith trace.json --draft-only --out trace-draft.json
   tracedojo upload dojo-report.json --url https://tracedojo.com --project PROJECT_UUID
 
@@ -65,6 +68,7 @@ test runs a no-fault control followed by every configured scenario.
            Default: .tracedojo/reports/<unique-id>.json
   --summary  Optional new Markdown summary file for CI
   --commit   Full lowercase Git SHA to label test/test-matrix reports for trends
+  --scenarios  Optional comma-separated scenario IDs to run (default: all)
 
 proxy tests an unmodified agent process against its real MCP servers and model
 APIs. It starts the agent once per trial, injects the scenario's fault into MCP
@@ -132,6 +136,8 @@ async function main() {
       faults: { type: "string" },
       commit: { type: "string" },
       port: { type: "string" },
+      scenarios: { type: "string" },
+      "out-dir": { type: "string" },
     },
   });
   const command = positionals[0];
@@ -212,6 +218,67 @@ async function main() {
       }
     }
     return;
+  }
+  if (command === "skill") {
+    if (
+      positionals.length !== 1 ||
+      Object.keys(values).some((key) => key !== "out")
+    )
+      throw new Error("Use: tracedojo skill [--out .claude/skills/prove-the-fix]");
+    const destination = resolve(
+      values.out ?? ".claude/skills/prove-the-fix",
+      "SKILL.md",
+    );
+    const text = await readFile(
+      new URL("../skills/prove-the-fix/SKILL.md", import.meta.url),
+      "utf8",
+    );
+    await mkdir(dirname(destination), { recursive: true });
+    const file = await open(destination, "wx", 0o644).catch((error) => {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      throw new Error(
+        `${relative(process.cwd(), destination)} already exists. Delete it or pass --out.`,
+      );
+    });
+    try {
+      await file.writeFile(text);
+    } finally {
+      await file.close();
+    }
+    console.log(
+      `Saved the prove-the-fix skill to ${relative(process.cwd(), destination)}.`,
+    );
+    return;
+  }
+  if (command === "mcp") {
+    if (
+      positionals.length !== 1 ||
+      Object.keys(values).some(
+        (key) => !["config", "adapter", "out-dir"].includes(key),
+      )
+    )
+      throw new Error(
+        "Use: tracedojo mcp [--config dojo/workflow.json] [--adapter dojo/adapter.mjs] [--out-dir .tracedojo/mcp]",
+      );
+    // stdout carries the MCP protocol only; nothing else may print here.
+    const stop = new AbortController();
+    const shutdown = () => stop.abort();
+    process.once("SIGINT", shutdown);
+    process.once("SIGTERM", shutdown);
+    await serveMcp(
+      {
+        cwd: process.cwd(),
+        config: values.config ?? "dojo/workflow.json",
+        adapter: values.adapter ?? "dojo/adapter.mjs",
+        outDir: values["out-dir"] ?? ".tracedojo/mcp",
+        cliPath: fileURLToPath(import.meta.url),
+      },
+      process.stdin,
+      process.stdout,
+      stop.signal,
+    );
+    // stdin may still hold the event loop open after a signal.
+    process.exit(process.exitCode ?? 0);
   }
   if (command === "proxy" && positionals[1] === "connect") {
     if (
@@ -318,7 +385,7 @@ async function main() {
   }
   const allowed =
     command === "test"
-      ? ["config", "adapter", "out", "trials", "summary", "commit"]
+      ? ["config", "adapter", "out", "trials", "summary", "commit", "scenarios"]
       : command === "proxy"
         ? ["config", "out", "trials", "summary", "commit", "port"]
         : command === "init"
@@ -409,6 +476,17 @@ async function main() {
     values.config ??= "dojo/workflow.json";
     values.adapter ??= "dojo/adapter.mjs";
     workflow = parseWorkflow(await readJson(resolve(values.config)));
+    if (values.scenarios !== undefined) {
+      const wanted = values.scenarios.split(",").map((id) => id.trim());
+      const ids = new Set(workflow.scenarios.map((s) => s.id));
+      const unknown = wanted.find((id) => !ids.has(id));
+      if (unknown !== undefined)
+        throw new Error(`Unknown scenario: ${unknown}.`);
+      workflow = {
+        ...workflow,
+        scenarios: workflow.scenarios.filter((s) => wanted.includes(s.id)),
+      };
+    }
     if (!Number.isInteger(trials) || trials < 1 || trials > 20)
       throw new Error("--trials must be from 1 to 20.");
     if (

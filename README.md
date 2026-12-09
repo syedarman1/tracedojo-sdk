@@ -18,7 +18,7 @@ actually changed in your application's state, not what the agent claimed.
 No API key, no account. Node.js 22.23.1 or later.
 
 ```sh
-npx tracedojo@0.3.1 demo
+npx tracedojo@0.4.0 demo
 ```
 
 ```text
@@ -89,7 +89,7 @@ inconclusive, not as passes.
 Then:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.4.1
+npm install --save-dev --save-exact @tracedojo/sdk@0.5.0
 npx tracedojo init            # starter adapter + workflow
 npx tracedojo test --trials 3
 ```
@@ -121,6 +121,19 @@ the base commit, fails on new regressions, and keeps a single up-to-date PR
 comment. No model credentials required for scripted agents. A standalone
 [GitHub Action](https://github.com/marketplace/actions/tracedojo-agent-test) is
 also available.
+
+## Use with Claude Code or Cursor
+
+```sh
+claude mcp add tracedojo -- npx -y tracedojo@0.4.0 mcp
+npx tracedojo@0.4.0 skill
+```
+
+`tracedojo mcp` gives a coding agent four tools for the suite in the current
+repository: `list_scenarios`, `run_tests`, `explain_failure`, and `compare`.
+The `prove-the-fix` skill has it reproduce a failure, fix the code, rerun the
+same scenario, and put the before and after comparison in the pull request.
+See the [setup guide](docs/WORKFLOWS.md#use-with-claude-code-or-cursor).
 
 ## Start from a production trace
 

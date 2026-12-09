@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Syed Arman
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+
+const cli = resolve('packages/sdk/dist/cli.js');
+
+test('skill installs and refuses to overwrite', async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'dojo-skill-'));
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8' });
+  try {
+    const first = run('skill');
+    assert.equal(first.status, 0, first.stderr);
+    const path = join(cwd, '.claude/skills/prove-the-fix/SKILL.md');
+    const text = await readFile(path, 'utf8');
+    assert.match(text, /^---\nname: prove-the-fix\n/);
+    assert.match(text, /explain_failure/);
+    await writeFile(path, 'edited');
+    const again = run('skill');
+    assert.equal(again.status, 2);
+    assert.match(again.stderr, /already exists\. Delete it or pass --out\./);
+    assert.equal(await readFile(path, 'utf8'), 'edited');
+    assert.equal(run('skill', '--out', 'elsewhere').status, 0);
+    assert.match(await readFile(join(cwd, 'elsewhere/SKILL.md'), 'utf8'), /compare/);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('package ships the skill', () => {
+  const pack = spawnSync('npm', ['pack', '--dry-run', '--json'], {
+    cwd: resolve('packages/sdk'),
+    encoding: 'utf8',
+  });
+  assert.equal(pack.status, 0, pack.stderr);
+  const files = JSON.parse(pack.stdout)[0].files.map((f: { path: string }) => f.path);
+  assert.ok(files.includes('skills/prove-the-fix/SKILL.md'));
+});

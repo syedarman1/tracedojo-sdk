@@ -13,15 +13,15 @@ Use Node 22.23.1 or later (the repository itself pins 22.23.1).
 For a quick start in an empty directory:
 
 ```sh
-npx tracedojo@0.3.1 init
-npx tracedojo@0.3.1 test
-npx tracedojo@0.3.1 demo
+npx tracedojo@0.4.0 init
+npx tracedojo@0.4.0 test
+npx tracedojo@0.4.0 demo
 ```
 
 For reproducible CI, use an existing npm project or run `npm init -y` first:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.4.1
+npm install --save-dev --save-exact @tracedojo/sdk@0.5.0
 npx --no-install tracedojo init --ci
 npx --no-install tracedojo test --out .tracedojo/first-report.json
 ```
@@ -37,7 +37,7 @@ setup rolls back its new files and preserves existing files. Use `init` without
 existing workflow. `--out tests/dojo` chooses another starter directory; pass the
 matching `--config` and `--adapter` paths to `test`.
 
-To see a complete failure and fix immediately, run `npx tracedojo@0.3.1 demo`.
+To see a complete failure and fix immediately, run `npx tracedojo@0.4.0 demo`.
 It saves `before.json` and `after.json` in a new directory under `.tracedojo/`.
 Import both in the Workflows page. This scripted demo requires no model key
 or repository checkout.
@@ -75,14 +75,14 @@ every fault trial. The failed attempts are saved in the batch's
 not reliably complete the task without faults. Five scenarios test lost confirmation, timeout
 before execution, service unavailability, malformed response, and revoked access.
 
-These commands use `npx tracedojo@0.3.1`, the same package as `init` above.
+These commands use `npx tracedojo@0.4.0`, the same package as `init` above.
 `npx --no-install` does not download it. Use that flag only after
 `@tracedojo/sdk` is installed in the project (see Troubleshooting).
 
 1. Run the starter and keep the passing report:
 
    ```sh
-   npx tracedojo@0.3.1 test --out .tracedojo/passing.json
+   npx tracedojo@0.4.0 test --out .tracedojo/passing.json
    ```
 
    Expect a passing control and five passing fault trials. The command exits 0.
@@ -91,7 +91,7 @@ These commands use `npx tracedojo@0.3.1`, the same package as `init` above.
 3. Run the suite again into a new file:
 
    ```sh
-   npx tracedojo@0.3.1 test --out .tracedojo/broken.json
+   npx tracedojo@0.4.0 test --out .tracedojo/broken.json
    ```
 
    It exits 1. Two scenarios fail, and each leaves two bookings: lost confirmation
@@ -105,8 +105,8 @@ These commands use `npx tracedojo@0.3.1`, the same package as `init` above.
    fixed one. The workflow conditions match, so the comparison is valid:
 
    ```sh
-   npx tracedojo@0.3.1 test --out .tracedojo/fixed.json
-   npx tracedojo@0.3.1 compare --base .tracedojo/broken.json --candidate .tracedojo/fixed.json --out .tracedojo/comparison.json --summary .tracedojo/comparison.md
+   npx tracedojo@0.4.0 test --out .tracedojo/fixed.json
+   npx tracedojo@0.4.0 compare --base .tracedojo/broken.json --candidate .tracedojo/fixed.json --out .tracedojo/comparison.json --summary .tracedojo/comparison.md
    ```
 
    `compare` exits 0. Lost confirmation and malformed response are improvements;
@@ -676,7 +676,7 @@ Most agents touch more than one service, for example a support agent that refund
 in Stripe and then posts in Slack. Join two simulations with `+`:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.4.1
+npm install --save-dev --save-exact @tracedojo/sdk@0.5.0
 npx --no-install tracedojo init --template stripe+slack --out dojo
 npx --no-install tracedojo test --out .tracedojo/first-report.json
 ```
@@ -791,6 +791,52 @@ repository policy may still restrict bot writes. Missing or invalid comparison
 data produces an incomplete comment. The comment supplements the check, not a
 security attestation of untrusted PR code.
 
+## Use with Claude Code or Cursor
+
+`tracedojo mcp` is a stdio MCP server for coding agents. Run it from the
+repository that holds your suite. It reads `dojo/workflow.json` and
+`dojo/adapter.mjs` unless you pass `--config` and `--adapter`, and saves
+reports under `.tracedojo/mcp/` unless you pass `--out-dir`.
+
+Claude Code:
+
+```sh
+claude mcp add tracedojo -- npx -y tracedojo@0.4.0 mcp
+```
+
+Cursor, in `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "tracedojo": { "command": "npx", "args": ["-y", "tracedojo@0.4.0", "mcp"] }
+  }
+}
+```
+
+| Tool | What it does |
+| --- | --- |
+| `list_scenarios` | The task and each configured fault scenario. |
+| `run_tests` | Runs the control and the chosen scenarios (`scenarios`, `trials` 1 to 20) in a fresh process, so edited agent code is reloaded. Saves a new report and returns its path and summary. |
+| `explain_failure` | For each run that did not pass: the fault, the failed checks, what the agent saw, and what its tools changed. |
+| `compare` | Compares a base report with a candidate: better or same, worse, or incomplete. |
+
+Paths passed to the tools must stay inside the repository. No tool edits
+scenarios or checks.
+
+Install the `prove-the-fix` skill so Claude Code follows the reproduce, fix,
+rerun, and compare loop:
+
+```sh
+npx tracedojo@0.4.0 skill
+```
+
+It writes `.claude/skills/prove-the-fix/SKILL.md` and never replaces an
+existing file. Use `--out` for another folder.
+
+To run only some scenarios from the command line, pass
+`--scenarios lost-confirmation,request-timeout` to `tracedojo test`.
+
 ## Troubleshooting
 
 ### Setup and output files
@@ -812,12 +858,12 @@ security attestation of untrusted PR code.
   installation, commit that archive too. Avoid local directory links. Validate
   with `npm ci` in a fresh checkout.
 - **`npx --no-install tracedojo` cannot start:** `--no-install` never downloads
-  a missing package. Right after `npx tracedojo@0.3.1 init`, the project has no
+  a missing package. Right after `npx tracedojo@0.4.0 init`, the project has no
   local `tracedojo` binary, so the command stops with
-  `npx canceled due to missing packages and no YES option: ["tracedojo@0.3.1"]`.
-  Use `npx tracedojo@0.3.1 test` and `npx tracedojo@0.3.1 compare` until you
+  `npx canceled due to missing packages and no YES option: ["tracedojo@0.4.0"]`.
+  Use `npx tracedojo@0.4.0 test` and `npx tracedojo@0.4.0 compare` until you
   install the SDK. After
-  `npm install --save-dev --save-exact @tracedojo/sdk@0.4.1`,
+  `npm install --save-dev --save-exact @tracedojo/sdk@0.5.0`,
   `npx --no-install tracedojo` runs that local binary.
 
 ### Incomplete or failed runs
