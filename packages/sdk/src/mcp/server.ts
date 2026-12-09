@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Syed Arman
 
-import { readFileSync } from 'node:fs';
 import type { Readable, Writable } from 'node:stream';
 import type { Json } from '../schema.js';
 import { LineChannel, type Message } from '../proxy/mcp.js';
@@ -10,16 +9,7 @@ import { callTool, toolDefs, type McpOptions } from './tools.js';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const DEFAULT_PROTOCOL = '2025-06-18';
 
-const version = (() => {
-  try {
-    const pkg = JSON.parse(
-      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
-    );
-    return typeof pkg.version === 'string' ? pkg.version : '0.0.0';
-  } catch {
-    return '0.0.0';
-  }
-})();
+import { sdkVersion as version } from '../version.js';
 
 const params = (message: Message): Record<string, Json> => {
   const value = message.params;

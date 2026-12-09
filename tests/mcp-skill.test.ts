@@ -45,3 +45,41 @@ test('package ships the skill without rebuilding dist', async () => {
   assert.ok(files.includes('skills/prove-the-fix/SKILL.md'));
   assert.equal((await stat(cli)).mtimeMs, built);
 });
+
+test('--version prints the SDK version', async () => {
+  const { version } = JSON.parse(
+    await readFile(resolve('packages/sdk/package.json'), 'utf8'),
+  );
+  for (const flag of ['--version', '-v']) {
+    const result = spawnSync(process.execPath, [cli, flag], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), `@tracedojo/sdk ${version}`);
+  }
+});
+
+test('demo points to explain, and explain prints the failure without an account', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tracedojo-explain-'));
+  const demo = spawnSync(process.execPath, [cli, 'demo', '--out', join(dir, 'demo')], {
+    encoding: 'utf8',
+  });
+  assert.equal(demo.status, 0, demo.stderr);
+  assert.doesNotMatch(demo.stdout, /sign-in required/);
+  assert.match(demo.stdout, /tracedojo explain .*before\.json/);
+  const explained = spawnSync(
+    process.execPath,
+    [cli, 'explain', join(dir, 'demo', 'before.json')],
+    { encoding: 'utf8' },
+  );
+  assert.equal(explained.status, 0, explained.stderr);
+  assert.match(explained.stdout, /Failed checks:/);
+  assert.match(explained.stdout, /What changed:/);
+  const passed = spawnSync(
+    process.execPath,
+    [cli, 'explain', join(dir, 'demo', 'after.json')],
+    { encoding: 'utf8' },
+  );
+  assert.equal(passed.status, 0, passed.stderr);
+  assert.match(passed.stdout, /All \d+ runs passed\./);
+  const missing = spawnSync(process.execPath, [cli, 'explain'], { encoding: 'utf8' });
+  assert.equal(missing.status, 2);
+});
