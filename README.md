@@ -18,7 +18,7 @@ actually changed in your application's state, not what the agent claimed.
 No API key, no account. Node.js 22.23.1 or later.
 
 ```sh
-npx tracedojo@0.5.0 demo
+npx tracedojo@0.5.1 demo
 ```
 
 ```text
@@ -90,7 +90,7 @@ inconclusive, not as passes.
 Then:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.6.0
+npm install --save-dev --save-exact @tracedojo/sdk@0.6.1
 npx tracedojo init            # starter adapter + workflow
 npx tracedojo test --trials 3
 ```
@@ -127,8 +127,8 @@ also available.
 ## Use with Claude Code or Cursor
 
 ```sh
-claude mcp add tracedojo -- npx -y tracedojo@0.5.0 mcp
-npx tracedojo@0.5.0 skill
+claude mcp add tracedojo -- npx -y tracedojo@0.5.1 mcp
+npx tracedojo@0.5.1 skill
 ```
 
 `tracedojo mcp` gives a coding agent five tools for the suite in the current
