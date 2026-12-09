@@ -120,11 +120,15 @@ also available.
 ## Start from a production trace
 
 ```sh
-npx tracedojo import-langsmith trace.json --out imported-dojo
+npx tracedojo replay trace.json                    # does the trace play back?
+npx tracedojo import trace.json --out imported-dojo
 ```
 
-Generates a runnable playback adapter with observed tool signatures and review
-TODOs — a starting point for a real test, not a test of your agent by itself.
+Reads LangSmith exports, OpenTelemetry traces (OTLP JSON with GenAI or
+OpenInference tool spans), and raw JSON: a list of tool calls or an OpenAI or
+Anthropic messages transcript. `replay` runs the recorded calls in one step;
+`import` generates a runnable playback adapter with observed tool signatures and
+review TODOs — a starting point for a real test, not a test of your agent by itself.
 
 ## Real-model evidence
 
