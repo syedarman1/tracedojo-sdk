@@ -5,12 +5,17 @@ import { mkdir, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { importLangSmithTrace, inferToolSignatures } from './langsmith.js';
 import { boundedJson, parseWorkflow } from './schema.js';
+import type { TraceDraft } from './trace-draft.js';
 
 export async function createLangSmithStarter(
   input: unknown,
   directory: string,
 ) {
-  const draft = importLangSmithTrace(input);
+  return createTraceStarter(importLangSmithTrace(input), directory);
+}
+
+/** Writes a runnable playback scaffold for a draft from any trace importer. */
+export async function createTraceStarter(draft: TraceDraft, directory: string) {
   if (draft.observedCalls.length > 90)
     throw new Error(
       'Runnable scaffolds support at most 90 tool calls. Use --draft-only for larger traces.',
