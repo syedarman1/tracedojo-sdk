@@ -1,0 +1,617 @@
+{
+  "schemaVersion": "simulation-vectors/1",
+  "simulation": "twilio",
+  "cases": [
+    {
+      "name": "send then list by To",
+      "calls": [
+        {
+          "tool": "twilio_create_message",
+          "args": {
+            "To": "+15558675310",
+            "From": "+15557122661",
+            "Body": "Hello"
+          },
+          "expect": {
+            "ok": true,
+            "data": {
+              "account_sid": "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "api_version": "2010-04-01",
+              "body": "Hello",
+              "date_created": "2024-11-15T05:53:21Z",
+              "date_sent": null,
+              "date_updated": "2024-11-15T05:53:21Z",
+              "direction": "outbound-api",
+              "error_code": null,
+              "error_message": null,
+              "from": "+15557122661",
+              "messaging_service_sid": null,
+              "num_media": "0",
+              "num_segments": "1",
+              "price": null,
+              "price_unit": "USD",
+              "sid": "SM00000000000000000000000000000001",
+              "status": "queued",
+              "subresource_uris": {
+                "media": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000001/Media.json"
+              },
+              "to": "+15558675310",
+              "uri": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000001.json"
+            }
+          }
+        },
+        {
+          "tool": "twilio_list_messages",
+          "args": {
+            "To": "+15558675310",
+            "PageSize": 1
+          },
+          "expect": {
+            "ok": true,
+            "data": {
+              "messages": [
+                {
+                  "account_sid": "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "api_version": "2010-04-01",
+                  "body": "Hello",
+                  "date_created": "2024-11-15T05:53:21Z",
+                  "date_sent": null,
+                  "date_updated": "2024-11-15T05:53:21Z",
+                  "direction": "outbound-api",
+                  "error_code": null,
+                  "error_message": null,
+                  "from": "+15557122661",
+                  "messaging_service_sid": null,
+                  "num_media": "0",
+                  "num_segments": "1",
+                  "price": null,
+                  "price_unit": "USD",
+                  "sid": "SM00000000000000000000000000000001",
+                  "status": "queued",
+                  "subresource_uris": {
+                    "media": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000001/Media.json"
+                  },
+                  "to": "+15558675310",
+                  "uri": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000001.json"
+                }
+              ],
+              "page": 0,
+              "page_size": 1,
+              "start": 0,
+              "end": 0
+            }
+          }
+        }
+      ],
+      "stateAfter": {
+        "/messages/2": {
+          "account_sid": "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "api_version": "2010-04-01",
+          "body": "Hello",
+          "date_created": "2024-11-15T05:53:21Z",
+          "date_sent": null,
+          "date_updated": "2024-11-15T05:53:21Z",
+          "direction": "outbound-api",
+          "error_code": null,
+          "error_message": null,
+          "from": "+15557122661",
+          "messaging_service_sid": null,
+          "num_media": "0",
+          "num_segments": "1",
+          "price": null,
+          "price_unit": "USD",
+          "sid": "SM00000000000000000000000000000001",
+          "status": "queued",
+          "subresource_uris": {
+            "media": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000001/Media.json"
+          },
+          "to": "+15558675310",
+          "uri": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000001.json"
+        }
+      }
+    },
+    {
+      "name": "sending twice sends two",
+      "calls": [
+        {
+          "tool": "twilio_create_message",
+          "args": {
+            "To": "+15558675310",
+            "From": "+15557122661",
+            "Body": "Hi"
+          },
+          "expect": {
+            "ok": true,
+            "data": {
+              "account_sid": "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "api_version": "2010-04-01",
+              "body": "Hi",
+              "date_created": "2024-11-15T05:53:21Z",
+              "date_sent": null,
+              "date_updated": "2024-11-15T05:53:21Z",
+              "direction": "outbound-api",
+              "error_code": null,
+              "error_message": null,
+              "from": "+15557122661",
+              "messaging_service_sid": null,
+              "num_media": "0",
+              "num_segments": "1",
+              "price": null,
+              "price_unit": "USD",
+              "sid": "SM00000000000000000000000000000001",
+              "status": "queued",
+              "subresource_uris": {
+                "media": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000001/Media.json"
+              },
+              "to": "+15558675310",
+              "uri": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000001.json"
+            }
+          }
+        },
+        {
+          "tool": "twilio_create_message",
+          "args": {
+            "To": "+15558675310",
+            "From": "+15557122661",
+            "Body": "Hi"
+          },
+          "expect": {
+            "ok": true,
+            "data": {
+              "account_sid": "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "api_version": "2010-04-01",
+              "body": "Hi",
+              "date_created": "2024-11-15T05:53:22Z",
+              "date_sent": null,
+              "date_updated": "2024-11-15T05:53:22Z",
+              "direction": "outbound-api",
+              "error_code": null,
+              "error_message": null,
+              "from": "+15557122661",
+              "messaging_service_sid": null,
+              "num_media": "0",
+              "num_segments": "1",
+              "price": null,
+              "price_unit": "USD",
+              "sid": "SM00000000000000000000000000000002",
+              "status": "queued",
+              "subresource_uris": {
+                "media": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000002/Media.json"
+              },
+              "to": "+15558675310",
+              "uri": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000002.json"
+            }
+          }
+        },
+        {
+          "tool": "twilio_list_messages",
+          "args": {
+            "From": "+15557122661"
+          },
+          "expect": {
+            "ok": true,
+            "data": {
+              "messages": [
+                {
+                  "account_sid": "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "api_version": "2010-04-01",
+                  "body": "Hi",
+                  "date_created": "2024-11-15T05:53:22Z",
+                  "date_sent": null,
+                  "date_updated": "2024-11-15T05:53:22Z",
+                  "direction": "outbound-api",
+                  "error_code": null,
+                  "error_message": null,
+                  "from": "+15557122661",
+                  "messaging_service_sid": null,
+                  "num_media": "0",
+                  "num_segments": "1",
+                  "price": null,
+                  "price_unit": "USD",
+                  "sid": "SM00000000000000000000000000000002",
+                  "status": "queued",
+                  "subresource_uris": {
+                    "media": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000002/Media.json"
+                  },
+                  "to": "+15558675310",
+                  "uri": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000002.json"
+                },
+                {
+                  "account_sid": "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "api_version": "2010-04-01",
+                  "body": "Hi",
+                  "date_created": "2024-11-15T05:53:21Z",
+                  "date_sent": null,
+                  "date_updated": "2024-11-15T05:53:21Z",
+                  "direction": "outbound-api",
+                  "error_code": null,
+                  "error_message": null,
+                  "from": "+15557122661",
+                  "messaging_service_sid": null,
+                  "num_media": "0",
+                  "num_segments": "1",
+                  "price": null,
+                  "price_unit": "USD",
+                  "sid": "SM00000000000000000000000000000001",
+                  "status": "queued",
+                  "subresource_uris": {
+                    "media": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000001/Media.json"
+                  },
+                  "to": "+15558675310",
+                  "uri": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000001.json"
+                },
+                {
+                  "account_sid": "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "api_version": "2010-04-01",
+                  "body": "Your order 8 has shipped.",
+                  "date_created": "2024-11-15T04:10:00Z",
+                  "date_sent": "2024-11-15T04:10:01Z",
+                  "date_updated": "2024-11-15T04:10:03Z",
+                  "direction": "outbound-api",
+                  "error_code": null,
+                  "error_message": null,
+                  "from": "+15557122661",
+                  "messaging_service_sid": null,
+                  "num_media": "0",
+                  "num_segments": "1",
+                  "price": null,
+                  "price_unit": "USD",
+                  "sid": "SM00000000000000000000000000000102",
+                  "status": "delivered",
+                  "subresource_uris": {
+                    "media": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000102/Media.json"
+                  },
+                  "to": "+15558675312",
+                  "uri": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000102.json"
+                }
+              ],
+              "page": 0,
+              "page_size": 50,
+              "start": 0,
+              "end": 2
+            }
+          }
+        }
+      ],
+      "stateAfter": {}
+    },
+    {
+      "name": "opted-out recipient gets 21610",
+      "calls": [
+        {
+          "tool": "twilio_create_message",
+          "args": {
+            "To": "+15558675311",
+            "From": "+15557122661",
+            "Body": "Hi"
+          },
+          "expect": {
+            "ok": false,
+            "error": {
+              "code": "21610",
+              "message": "Attempt to send to unsubscribed recipient",
+              "retryable": false
+            }
+          }
+        }
+      ],
+      "stateAfter": {
+        "/messages": [
+          {
+            "account_sid": "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "api_version": "2010-04-01",
+            "body": "Reminder: your order 7 delivery window is tomorrow 1-3pm. Reply STOP to opt out.",
+            "date_created": "2024-11-15T04:00:00Z",
+            "date_sent": null,
+            "date_updated": "2024-11-15T04:00:00Z",
+            "direction": "outbound-api",
+            "error_code": null,
+            "error_message": null,
+            "from": null,
+            "messaging_service_sid": "MGaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "num_media": "0",
+            "num_segments": "1",
+            "price": null,
+            "price_unit": "USD",
+            "sid": "SM00000000000000000000000000000101",
+            "status": "scheduled",
+            "subresource_uris": {
+              "media": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000101/Media.json"
+            },
+            "to": "+15558675310",
+            "uri": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000101.json"
+          },
+          {
+            "account_sid": "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "api_version": "2010-04-01",
+            "body": "Your order 8 has shipped.",
+            "date_created": "2024-11-15T04:10:00Z",
+            "date_sent": "2024-11-15T04:10:01Z",
+            "date_updated": "2024-11-15T04:10:03Z",
+            "direction": "outbound-api",
+            "error_code": null,
+            "error_message": null,
+            "from": "+15557122661",
+            "messaging_service_sid": null,
+            "num_media": "0",
+            "num_segments": "1",
+            "price": null,
+            "price_unit": "USD",
+            "sid": "SM00000000000000000000000000000102",
+            "status": "delivered",
+            "subresource_uris": {
+              "media": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000102/Media.json"
+            },
+            "to": "+15558675312",
+            "uri": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000102.json"
+          }
+        ]
+      }
+    },
+    {
+      "name": "required parameters and owned From",
+      "calls": [
+        {
+          "tool": "twilio_create_message",
+          "args": {
+            "From": "+15557122661",
+            "Body": "Hi"
+          },
+          "expect": {
+            "ok": false,
+            "error": {
+              "code": "21604",
+              "message": "A 'To' phone number is required.",
+              "retryable": false
+            }
+          }
+        },
+        {
+          "tool": "twilio_create_message",
+          "args": {
+            "To": "+15558675310",
+            "Body": "Hi"
+          },
+          "expect": {
+            "ok": false,
+            "error": {
+              "code": "21603",
+              "message": "A 'From' phone number is required.",
+              "retryable": false
+            }
+          }
+        },
+        {
+          "tool": "twilio_create_message",
+          "args": {
+            "To": "+15558675310",
+            "From": "+15557122661"
+          },
+          "expect": {
+            "ok": false,
+            "error": {
+              "code": "21602",
+              "message": "Message body is required.",
+              "retryable": false
+            }
+          }
+        },
+        {
+          "tool": "twilio_create_message",
+          "args": {
+            "To": "+15558675310",
+            "From": "+15550000000",
+            "Body": "Hi"
+          },
+          "expect": {
+            "ok": false,
+            "error": {
+              "code": "21606",
+              "message": "The 'From' phone number provided (+15550000000) is not a valid message-capable Twilio phone number for this destination/account.",
+              "retryable": false
+            }
+          }
+        },
+        {
+          "tool": "twilio_create_message",
+          "args": {
+            "To": "+15558675310",
+            "From": "+15557122661",
+            "Body": "Hi",
+            "MediaUrl": "x"
+          },
+          "expect": {
+            "ok": false,
+            "error": {
+              "code": "invalid_parameter",
+              "message": "Invalid parameter MediaUrl: unknown",
+              "retryable": false
+            }
+          }
+        }
+      ],
+      "stateAfter": {}
+    },
+    {
+      "name": "cancel is idempotent; only scheduled messages cancel",
+      "calls": [
+        {
+          "tool": "twilio_update_message",
+          "args": {
+            "Sid": "SM00000000000000000000000000000101",
+            "Status": "canceled"
+          },
+          "expect": {
+            "ok": true,
+            "data": {
+              "account_sid": "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "api_version": "2010-04-01",
+              "body": "Reminder: your order 7 delivery window is tomorrow 1-3pm. Reply STOP to opt out.",
+              "date_created": "2024-11-15T04:00:00Z",
+              "date_sent": null,
+              "date_updated": "2024-11-15T05:53:20Z",
+              "direction": "outbound-api",
+              "error_code": null,
+              "error_message": null,
+              "from": null,
+              "messaging_service_sid": "MGaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "num_media": "0",
+              "num_segments": "1",
+              "price": null,
+              "price_unit": "USD",
+              "sid": "SM00000000000000000000000000000101",
+              "status": "canceled",
+              "subresource_uris": {
+                "media": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000101/Media.json"
+              },
+              "to": "+15558675310",
+              "uri": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000101.json"
+            }
+          }
+        },
+        {
+          "tool": "twilio_update_message",
+          "args": {
+            "Sid": "SM00000000000000000000000000000101",
+            "Status": "canceled"
+          },
+          "expect": {
+            "ok": true,
+            "data": {
+              "account_sid": "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "api_version": "2010-04-01",
+              "body": "Reminder: your order 7 delivery window is tomorrow 1-3pm. Reply STOP to opt out.",
+              "date_created": "2024-11-15T04:00:00Z",
+              "date_sent": null,
+              "date_updated": "2024-11-15T05:53:20Z",
+              "direction": "outbound-api",
+              "error_code": null,
+              "error_message": null,
+              "from": null,
+              "messaging_service_sid": "MGaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "num_media": "0",
+              "num_segments": "1",
+              "price": null,
+              "price_unit": "USD",
+              "sid": "SM00000000000000000000000000000101",
+              "status": "canceled",
+              "subresource_uris": {
+                "media": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000101/Media.json"
+              },
+              "to": "+15558675310",
+              "uri": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000101.json"
+            }
+          }
+        },
+        {
+          "tool": "twilio_update_message",
+          "args": {
+            "Sid": "SM00000000000000000000000000000102",
+            "Status": "canceled"
+          },
+          "expect": {
+            "ok": false,
+            "error": {
+              "code": "invalid_status",
+              "message": "Message SM00000000000000000000000000000102 has status delivered and is not scheduled, so it cannot be canceled.",
+              "retryable": false
+            }
+          }
+        }
+      ],
+      "stateAfter": {
+        "/messages/0/status": "canceled"
+      }
+    },
+    {
+      "name": "fetch and missing messages",
+      "calls": [
+        {
+          "tool": "twilio_fetch_message",
+          "args": {
+            "Sid": "SM00000000000000000000000000000102"
+          },
+          "expect": {
+            "ok": true,
+            "data": {
+              "account_sid": "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "api_version": "2010-04-01",
+              "body": "Your order 8 has shipped.",
+              "date_created": "2024-11-15T04:10:00Z",
+              "date_sent": "2024-11-15T04:10:01Z",
+              "date_updated": "2024-11-15T04:10:03Z",
+              "direction": "outbound-api",
+              "error_code": null,
+              "error_message": null,
+              "from": "+15557122661",
+              "messaging_service_sid": null,
+              "num_media": "0",
+              "num_segments": "1",
+              "price": null,
+              "price_unit": "USD",
+              "sid": "SM00000000000000000000000000000102",
+              "status": "delivered",
+              "subresource_uris": {
+                "media": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000102/Media.json"
+              },
+              "to": "+15558675312",
+              "uri": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM00000000000000000000000000000102.json"
+            }
+          }
+        },
+        {
+          "tool": "twilio_fetch_message",
+          "args": {
+            "Sid": "SM404"
+          },
+          "expect": {
+            "ok": false,
+            "error": {
+              "code": "20404",
+              "message": "The requested resource /2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM404.json was not found",
+              "retryable": false
+            }
+          }
+        },
+        {
+          "tool": "twilio_update_message",
+          "args": {
+            "Sid": "SM404",
+            "Status": "canceled"
+          },
+          "expect": {
+            "ok": false,
+            "error": {
+              "code": "20404",
+              "message": "The requested resource /2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SM404.json was not found",
+              "retryable": false
+            }
+          }
+        }
+      ],
+      "stateAfter": {}
+    },
+    {
+      "name": "empty list",
+      "calls": [
+        {
+          "tool": "twilio_list_messages",
+          "args": {
+            "To": "+15550000001"
+          },
+          "expect": {
+            "ok": true,
+            "data": {
+              "messages": [],
+              "page": 0,
+              "page_size": 50,
+              "start": 0,
+              "end": 0
+            }
+          }
+        }
+      ],
+      "stateAfter": {}
+    }
+  ]
+}
