@@ -13,6 +13,8 @@ the same scenario before and after. A fix is not done until `compare` says so.
 2. Call `run_tests` with that scenario and `trials: 5`. Keep the `Report:` path.
    This is the base. If it already passes, say the failure did not reproduce
    and ask before changing code.
+   If the scenario used to pass, call `scenario_history` with it. When it names
+   the commit or range where the failure began, read that diff first.
 3. Call `explain_failure` with the base report and scenario. Read what the
    agent saw against what its tools actually changed. Find the cause there,
    such as a new operation key per retry or trusting a response that never

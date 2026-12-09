@@ -820,9 +820,37 @@ Cursor, in `.cursor/mcp.json`:
 | `run_tests` | Runs the control and the chosen scenarios (`scenarios`, `trials` 1 to 20) in a fresh process, so edited agent code is reloaded. Saves a new report and returns its path and summary. |
 | `explain_failure` | For each run that did not pass: the fault, the failed checks, what the agent saw, and what its tools changed. |
 | `compare` | Compares a base report with a candidate: better or same, worse, or incomplete. |
+| `scenario_history` | Each scenario's pass rate by commit, in the order of the current branch's Git history, and the commit (or commit range) where the newest failure began. Optional `scenario` and `paths`. |
 
 Paths passed to the tools must stay inside the repository. No tool edits
 scenarios or checks.
+
+### Find the commit that broke a scenario
+
+`run_tests` labels its report with the current commit when the working tree
+has no uncommitted changes outside `.tracedojo/`, and says `Commit: none` when
+it does, because a run of uncommitted code is not evidence about any commit.
+
+`scenario_history` reads every report under `.tracedojo/` (including
+`tracedojo test --commit <sha>` reports) and any files or directories you pass
+in `paths`, such as downloaded CI reports or a hosted project export
+(`.jsonl`). Reports without a commit label are counted and left out. For each
+scenario it lists the pass rate at each recorded commit on the current branch,
+oldest first, then gives a verdict:
+
+- **Broke at a commit:** the last passing record is the parent of the first
+  failing one.
+- **Broke between two commits:** it lists up to 20 commits in that range. Check
+  one out and call `run_tests` with the same scenario and trials to narrow it.
+- **Failing in every recorded commit** or **passing at the newest commit.**
+
+A commit counts as failing when any trial failed under the fault, and as
+inconclusive when its no-fault control failed or trials are missing;
+inconclusive commits never decide the verdict. Commits outside the current
+branch's history (other branches, rewritten commits, or beyond a shallow clone)
+are listed separately. When reports come from different versions of the suite,
+such as a different scenario selection or an edited config, the output says so,
+so check whether the scenario itself changed.
 
 Install the `prove-the-fix` skill so Claude Code follows the reproduce, fix,
 rerun, and compare loop:
