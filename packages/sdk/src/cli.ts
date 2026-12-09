@@ -65,6 +65,7 @@ test runs a no-fault control followed by every configured scenario.
            Default: .tracedojo/reports/<unique-id>.json
   --summary  Optional new Markdown summary file for CI
   --commit   Full lowercase Git SHA to label test/test-matrix reports for trends
+  --scenarios  Optional comma-separated scenario IDs to run (default: all)
 
 proxy tests an unmodified agent process against its real MCP servers and model
 APIs. It starts the agent once per trial, injects the scenario's fault into MCP
@@ -132,6 +133,7 @@ async function main() {
       faults: { type: "string" },
       commit: { type: "string" },
       port: { type: "string" },
+      scenarios: { type: "string" },
     },
   });
   const command = positionals[0];
@@ -318,7 +320,7 @@ async function main() {
   }
   const allowed =
     command === "test"
-      ? ["config", "adapter", "out", "trials", "summary", "commit"]
+      ? ["config", "adapter", "out", "trials", "summary", "commit", "scenarios"]
       : command === "proxy"
         ? ["config", "out", "trials", "summary", "commit", "port"]
         : command === "init"
@@ -409,6 +411,17 @@ async function main() {
     values.config ??= "dojo/workflow.json";
     values.adapter ??= "dojo/adapter.mjs";
     workflow = parseWorkflow(await readJson(resolve(values.config)));
+    if (values.scenarios !== undefined) {
+      const wanted = values.scenarios.split(",").map((id) => id.trim());
+      const ids = new Set(workflow.scenarios.map((s) => s.id));
+      const unknown = wanted.find((id) => !ids.has(id));
+      if (unknown !== undefined)
+        throw new Error(`Unknown scenario: ${unknown}.`);
+      workflow = {
+        ...workflow,
+        scenarios: workflow.scenarios.filter((s) => wanted.includes(s.id)),
+      };
+    }
     if (!Number.isInteger(trials) || trials < 1 || trials > 20)
       throw new Error("--trials must be from 1 to 20.");
     if (
