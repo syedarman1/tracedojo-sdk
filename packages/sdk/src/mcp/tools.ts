@@ -12,6 +12,7 @@ import {
 } from '../compare.js';
 import { parseWorkflow } from '../schema.js';
 import { explainFailures } from './explain.js';
+import { cleanHead, historyRoots, loadHistory, scenarioHistory } from './history.js';
 
 export interface McpOptions {
   /** The agent repository; every path below is relative to it. */
@@ -94,6 +95,25 @@ export const toolDefs: ToolDef[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'scenario_history',
+    description:
+      "Show each scenario's pass rate by commit, ordered by this branch's Git history, and the commit or commit range where a passing scenario started failing. Reads saved reports labelled with a commit: run_tests reports, reports under .tracedojo/, and any report files, directories, or exported project archives (.jsonl) named in paths.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        scenario: { type: 'string', description: 'Optional scenario ID.' },
+        paths: {
+          type: 'array',
+          items: { type: 'string' },
+          maxItems: 20,
+          description:
+            'Extra report files or directories relative to the repository, such as downloaded CI reports or a project export.',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
 ];
 
 /** Resolves a tool path, refusing anything outside the repository. */
@@ -172,6 +192,7 @@ async function runTests(
   const out = `${stem}.json`;
   const summary = `${stem}.md`;
   insideCwd(options.cwd, out);
+  const head = await cleanHead(options.cwd, options.outDir, signal);
   const cliArgs = [
     options.cliPath,
     'test',
@@ -186,6 +207,7 @@ async function runTests(
     '--summary',
     summary,
     ...(scenarios ? ['--scenarios', (scenarios as string[]).join(',')] : []),
+    ...(head.sha ? ['--commit', head.sha] : []),
   ];
   const { code, stderr } = await new Promise<{ code: number | null; stderr: string }>(
     (done, fail) => {
@@ -226,7 +248,7 @@ async function runTests(
   const text = await readFile(insideCwd(options.cwd, summary), 'utf8');
   return {
     isError: false,
-    text: `Result: ${code === 0 ? 'passed' : code === 1 ? 'failed' : 'incomplete'}\nReport: ${out}\n\n${text}`,
+    text: `Result: ${code === 0 ? 'passed' : code === 1 ? 'failed' : 'incomplete'}\nReport: ${out}\nCommit: ${head.sha ?? `none (${head.reason}), so scenario_history will not include this run`}\n\n${text}`,
   };
 }
 
@@ -240,6 +262,35 @@ async function compare(args: Record<string, unknown>, options: McpOptions) {
   const code = comparisonExitCode(result);
   const label = code === 0 ? 'better or same' : code === 1 ? 'worse' : 'incomplete';
   return `Result: ${label} (exit ${code})\n\n${comparisonSummary(result)}`;
+}
+
+async function history(
+  args: Record<string, unknown>,
+  options: McpOptions,
+  signal?: AbortSignal,
+) {
+  const paths = args.paths ?? [];
+  if (
+    !Array.isArray(paths) ||
+    paths.length > 20 ||
+    !paths.every((p) => typeof p === 'string' && p)
+  )
+    throw new Error('paths must be a list of up to 20 file or directory paths.');
+  for (const path of [options.outDir, ...(paths as string[])])
+    insideCwd(options.cwd, path);
+  const loaded = await loadHistory(
+    historyRoots(options.cwd, options.outDir, paths as string[]),
+  );
+  const text = await scenarioHistory(
+    options.cwd,
+    loaded.reports,
+    stringArg(args, 'scenario', false),
+    signal,
+  );
+  const skipped = loaded.skipped
+    ? ` ${loaded.skipped} files held no readable workflow reports and were skipped.`
+    : '';
+  return `Read ${loaded.reports.length} reports from ${loaded.files} files.${skipped}\n\n${text}`;
 }
 
 /** Runs one MCP tool call. Failures come back as tool errors, never throws. */
@@ -268,6 +319,8 @@ export async function callTool(
       }
       case 'compare':
         return { isError: false, text: await compare(args, options) };
+      case 'scenario_history':
+        return { isError: false, text: await history(args, options, signal) };
       default:
         return { isError: true, text: `Unknown tool: ${name}.` };
     }

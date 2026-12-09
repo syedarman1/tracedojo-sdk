@@ -53,7 +53,7 @@ async function server() {
   return { cwd, child, lines, request, notify, close };
 }
 
-test('initializes and lists four tools', async () => {
+test('initializes and lists five tools', async () => {
   const s = await server();
   try {
     const init = await s.request('initialize', {
@@ -69,7 +69,7 @@ test('initializes and lists four tools', async () => {
     const list = (await s.request('tools/list')).result as { tools: { name: string }[] };
     assert.deepEqual(
       list.tools.map((t) => t.name),
-      ['list_scenarios', 'run_tests', 'explain_failure', 'compare'],
+      ['list_scenarios', 'run_tests', 'explain_failure', 'compare', 'scenario_history'],
     );
   } finally {
     await s.close();
