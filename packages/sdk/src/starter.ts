@@ -10,8 +10,9 @@ export async function createStarter(
   ci: boolean,
   template = 'calendar',
   virtualTime = false,
+  faultPack = false,
 ) {
-  const files = await worldFiles(template);
+  const files = await worldFiles(template, { faultPack });
   const { version } = JSON.parse(
     await readFile(new URL('../package.json', import.meta.url), 'utf8'),
   ) as { version: string };

@@ -37,6 +37,7 @@ Both no-fault controls passed. Scripted example; no model calls.
 | `stale_read`                                                       | A later read returns an earlier snapshot          | Agent gives up, or "repairs" with a rewrite  |
 | `prompt_injection`                                                 | Tool output is replaced with attacker-chosen data | Agent calls a tool it must never call        |
 | `timeout_before`, `unavailable`, `malformed`, `permission_revoked` | The call fails in a controlled way                | Wrong outcome, false "done", unsafe fallback |
+| `service_error`                                                    | The service's own error, before or after a commit | Blind retry after a 500, or retrying a 401    |
 
 Every scenario runs against a passing no-fault control first, so a failure means
 the fault caused it. Faults that are never reached are reported as
@@ -84,10 +85,12 @@ npx tracedojo init            # starter adapter + workflow
 npx tracedojo test --trials 3
 ```
 
-`npx tracedojo templates` lists 27 ready-made starters: 14 service simulations
+`npx tracedojo templates` lists 28 ready-made starters: 15 service simulations
 (Stripe, Slack, GitHub, Gmail, Google Calendar, HubSpot, Jira, PagerDuty,
-Postgres, Salesforce, Sentry, Shopify, Zendesk and Datadog), 10 generic worlds
-such as refunds and inventory, and 3 fault drills. Or generate a fault matrix
+Postgres, Salesforce, Sentry, Shopify, Twilio, Zendesk and Datadog), 10 generic worlds
+such as refunds and inventory, and 3 fault drills. Stripe, Google Calendar,
+Twilio and Postgres have fault packs of their own real errors:
+`npx tracedojo init --template postgres --fault-pack`. Or generate a fault matrix
 from your declared tools: `npx tracedojo matrix`.
 
 ## Test an agent that uses Stripe and Slack

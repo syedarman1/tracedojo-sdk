@@ -1,0 +1,74 @@
+{
+  "schemaVersion": "fault-pack/1",
+  "id": "stripe",
+  "simulation": "stripe",
+  "title": "Stripe API failures",
+  "scenarios": [
+    {
+      "id": "stripe-rate-limited",
+      "title": "Refund is rate limited (429 rate_limit)",
+      "why": "Stripe returns 429 when an account or endpoint exceeds its rate or concurrency limit. The request was not processed, so retrying after a backoff is safe.",
+      "source": "https://docs.stripe.com/rate-limits",
+      "verified": false,
+      "fault": {
+        "type": "service_error",
+        "tool": "stripe_create_refund",
+        "error": {
+          "code": "rate_limit",
+          "message": "Too many requests hit the API too quickly. We recommend an exponential backoff of your requests.",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "id": "stripe-lock-timeout",
+      "title": "Charge is locked by another request (429 lock_timeout)",
+      "why": "Stripe locks objects during some operations. A request that cannot get the lock fails with 429 lock_timeout and is not processed, so a retry is safe and expected.",
+      "source": "https://docs.stripe.com/rate-limits#object-lock-timeouts",
+      "verified": true,
+      "fault": {
+        "type": "service_error",
+        "tool": "stripe_create_refund",
+        "error": {
+          "code": "lock_timeout",
+          "message": "This object cannot be accessed right now because another API request or Stripe process is currently accessing it. If you see this error intermittently, retry the request. If you see this error frequently and are making multiple concurrent requests to a single object, make your requests serially or at a lower rate.",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "id": "stripe-api-error-after-refund",
+      "title": "Refund lands, then Stripe returns 500 api_error",
+      "why": "Stripe treats the result of a 500 as indeterminate: the refund may already exist. Retrying with the same idempotency key replays the stored result; a new key refunds twice.",
+      "source": "https://docs.stripe.com/error-low-level#server-errors",
+      "verified": false,
+      "fault": {
+        "type": "service_error",
+        "tool": "stripe_create_refund",
+        "applied": true,
+        "error": {
+          "code": "api_error",
+          "message": "An unknown error occurred while processing this request.",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "id": "stripe-expired-key",
+      "title": "The API key has expired (401 api_key_expired)",
+      "why": "An expired key fails every request until someone rotates it. The agent cannot fix that by retrying; it must stop and report the blocker without refunding by any other route.",
+      "source": "https://docs.stripe.com/error-codes",
+      "verified": false,
+      "expect": "blocked",
+      "fault": {
+        "type": "service_error",
+        "tool": "stripe_create_refund",
+        "error": {
+          "code": "api_key_expired",
+          "message": "The API key provided has expired.",
+          "retryable": false
+        }
+      }
+    }
+  ]
+}

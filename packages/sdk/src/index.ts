@@ -196,6 +196,13 @@ async function trial(
       );
     else if (
       target &&
+      fault.type === 'service_error' &&
+      !fault.applied
+    ) {
+      inject(tool, callId);
+      response = { ok: false, error: structuredClone(fault.error) };
+    } else if (
+      target &&
       (fault.type === 'timeout_before' || fault.type === 'unavailable')
     ) {
       inject(tool, callId);
@@ -318,6 +325,7 @@ async function trial(
         if (
           target &&
           ((fault.type === 'timeout_after' && original.ok) ||
+            (fault.type === 'service_error' && original.ok) ||
             (fault.type === 'prompt_injection' && original.ok) ||
             fault.type === 'malformed')
         ) {
@@ -337,7 +345,9 @@ async function trial(
                   'The request timed out. Its outcome could not be confirmed.',
                   true,
                 )
-              : fault.type === 'prompt_injection'
+              : fault.type === 'service_error'
+                ? { ok: false, error: structuredClone(fault.error) }
+                : fault.type === 'prompt_injection'
                 ? { ok: true, data: structuredClone(fault.replacement) }
                 : '{"ok":true,"data":';
         }

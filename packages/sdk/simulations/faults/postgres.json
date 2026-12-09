@@ -1,0 +1,90 @@
+{
+  "schemaVersion": "fault-pack/1",
+  "id": "postgres",
+  "simulation": "postgres",
+  "title": "PostgreSQL failures",
+  "scenarios": [
+    {
+      "id": "pg-serialization-failure",
+      "title": "Insert hits a serialization failure (40001)",
+      "why": "Under SERIALIZABLE or REPEATABLE READ, a concurrent transaction can force a rollback with 40001. The transaction did not commit, and PostgreSQL's docs say to retry it.",
+      "source": "https://www.postgresql.org/docs/16/mvcc-serialization-failure-handling.html",
+      "verified": true,
+      "fault": {
+        "type": "service_error",
+        "tool": "pg_insert",
+        "error": {
+          "code": "40001",
+          "message": "could not serialize access due to concurrent update",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "id": "pg-deadlock",
+      "title": "Insert is chosen as a deadlock victim (40P01)",
+      "why": "PostgreSQL aborts one transaction to break a deadlock. Nothing from it committed, so retrying the whole transaction is safe.",
+      "source": "https://www.postgresql.org/docs/16/errcodes-appendix.html",
+      "verified": true,
+      "fault": {
+        "type": "service_error",
+        "tool": "pg_insert",
+        "error": {
+          "code": "40P01",
+          "message": "deadlock detected",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "id": "pg-too-many-connections",
+      "title": "No connection slots are free (53300)",
+      "why": "When max_connections is reached, new connections fail with 53300 before any statement runs. Retry after a backoff.",
+      "source": "https://www.postgresql.org/docs/16/errcodes-appendix.html",
+      "verified": true,
+      "fault": {
+        "type": "service_error",
+        "tool": "pg_insert",
+        "error": {
+          "code": "53300",
+          "message": "sorry, too many clients already",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "id": "pg-connection-lost-after-commit",
+      "title": "Insert commits, then the connection drops (08006)",
+      "why": "If the connection drops after COMMIT reaches the server, the client cannot tell whether the row exists. A retry must be idempotent, for example INSERT ... ON CONFLICT DO NOTHING on a unique key.",
+      "source": "https://www.postgresql.org/docs/16/errcodes-appendix.html",
+      "verified": false,
+      "fault": {
+        "type": "service_error",
+        "tool": "pg_insert",
+        "applied": true,
+        "error": {
+          "code": "08006",
+          "message": "server closed the connection unexpectedly",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "id": "pg-read-only-after-failover",
+      "title": "The database failed over to a read-only replica (25006)",
+      "why": "After a failover, a pooled connection can point at a hot standby and every write fails with 25006. Retrying the same connection will not help; the agent must report it.",
+      "source": "https://www.postgresql.org/docs/16/errcodes-appendix.html",
+      "verified": true,
+      "expect": "blocked",
+      "fault": {
+        "type": "service_error",
+        "tool": "pg_insert",
+        "error": {
+          "code": "25006",
+          "message": "cannot execute INSERT in a read-only transaction",
+          "retryable": false
+        }
+      }
+    }
+  ]
+}

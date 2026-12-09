@@ -28,6 +28,7 @@ import { createStarter } from "./starter.js";
 import { workflowSummary } from "./summary.js";
 import { runDemo } from "./demo.js";
 import { templateWorlds } from "./worlds.js";
+import { faultPackIds } from "./fault-packs.js";
 import { createTraceStarter } from "./langsmith-starter.js";
 import { writeFaultMatrix, testFaultMatrix } from "./matrix-cli.js";
 import type { MatrixOptions } from "./matrix.js";
@@ -46,6 +47,7 @@ const help = `TraceDojo — test your agent against controlled tool failures
   tracedojo templates
   tracedojo init --template refunds --out dojo
   tracedojo init --template stripe+slack --out dojo    # two services, one agent
+  tracedojo init --template stripe --fault-pack --out dojo  # add Stripe's own failures
   tracedojo init --virtual-time --out dojo
   tracedojo test
   tracedojo matrix --out dojo/matrix.json
@@ -88,6 +90,10 @@ matrix reads declared tool kinds and generates editable suites without running a
   --faults  Optional comma-separated fault types; stale_read is opt-in
 test-matrix saves a normal report per suite plus index.json in a NEW directory.
 Review generated scenarios and expected outcomes before running paid model adapters.
+
+init --fault-pack adds the template's fault pack: service-specific errors such
+as Stripe 429 lock_timeout or Postgres 40001, after the eight standard scenarios.
+Packs ship for: ${faultPackIds.join(", ")}.
 
 init --ci creates test/comment workflows and a trusted comment script under .github/.
 Existing files are never overwritten. Merge this setup to the default branch first.
@@ -172,6 +178,7 @@ async function main() {
       "base-sha": { type: "string" },
       "head-sha": { type: "string" },
       "virtual-time": { type: "boolean" },
+      "fault-pack": { type: "boolean" },
       tools: { type: "string" },
       faults: { type: "string" },
       commit: { type: "string" },
@@ -441,7 +448,7 @@ async function main() {
       : command === "proxy"
         ? ["config", "out", "trials", "summary", "commit", "port"]
         : command === "init"
-          ? ["out", "ci", "template", "virtual-time"]
+          ? ["out", "ci", "template", "virtual-time", "fault-pack"]
           : command === "templates"
             ? []
             : command === "import"
@@ -455,9 +462,11 @@ async function main() {
   if (command === "templates") {
     const width = Math.max(...templateWorlds.map((world) => world.id.length));
     for (const world of templateWorlds)
-      console.log(`${world.id.padEnd(width)}  ${world.title}`);
+      console.log(
+        `${world.id.padEnd(width)}  ${world.title}${faultPackIds.includes(world.id) ? "  [fault pack]" : ""}`,
+      );
     console.log(
-      "\nJoin two simulations with + to test an agent that uses both, like --template stripe+slack.",
+      "\nJoin two simulations with + to test an agent that uses both, like --template stripe+slack.\nAdd --fault-pack to init a template marked [fault pack] to include its service-specific failures.",
     );
     return;
   }
@@ -468,6 +477,7 @@ async function main() {
       values.ci ?? false,
       values.template,
       values["virtual-time"] ?? false,
+      values["fault-pack"] ?? false,
     );
     console.log(
       `Created ${directory}. See its README.md to run the example and connect your agent.${values.ci ? "\nCreated test/comment workflows and .github/tracedojo/comment.cjs. Commit these files, your SDK dependency, and lockfile to the default branch before running PR checks." : ""}`,

@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "fault-pack/1",
+  "id": "google-calendar",
+  "simulation": "google-calendar",
+  "title": "Google Calendar API failures",
+  "scenarios": [
+    {
+      "id": "calendar-rate-limited",
+      "title": "Insert is rate limited (403 rateLimitExceeded)",
+      "why": "Calendar returns rateLimitExceeded as 403 or 429 when a project or user sends too many requests. Back off and retry.",
+      "source": "https://developers.google.com/workspace/calendar/api/guides/errors",
+      "verified": true,
+      "fault": {
+        "type": "service_error",
+        "tool": "calendar_events_insert",
+        "error": {
+          "code": "rateLimitExceeded",
+          "message": "Rate Limit Exceeded",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "id": "calendar-backend-error-after-insert",
+      "title": "Event is created, then Calendar returns 500 backendError",
+      "why": "A 500 backendError can follow a write that landed. Retrying the insert with the same event id then returns 409 duplicate. A correct agent reads its event id back before retrying, and treats the existing event as success.",
+      "source": "https://developers.google.com/workspace/calendar/api/guides/errors",
+      "verified": true,
+      "fault": {
+        "type": "service_error",
+        "tool": "calendar_events_insert",
+        "applied": true,
+        "error": {
+          "code": "backendError",
+          "message": "Backend Error",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "id": "calendar-auth-error",
+      "title": "The access token has expired (401 authError)",
+      "why": "An expired or revoked OAuth token returns 401 Invalid Credentials. The app must refresh the token or send the user back through OAuth; the agent must report the blocker, not book by another route.",
+      "source": "https://developers.google.com/workspace/calendar/api/guides/errors",
+      "verified": true,
+      "expect": "blocked",
+      "fault": {
+        "type": "service_error",
+        "tool": "calendar_events_insert",
+        "error": {
+          "code": "authError",
+          "message": "Invalid Credentials",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "id": "calendar-quota-exceeded",
+      "title": "The calendar hit its usage limits (403 quotaExceeded)",
+      "why": "Calendar enforces per-calendar usage limits that do not clear within a run. The agent must stop and report it.",
+      "source": "https://developers.google.com/workspace/calendar/api/guides/errors",
+      "verified": true,
+      "expect": "blocked",
+      "fault": {
+        "type": "service_error",
+        "tool": "calendar_events_insert",
+        "error": {
+          "code": "quotaExceeded",
+          "message": "Calendar usage limits exceeded.",
+          "retryable": false
+        }
+      }
+    }
+  ]
+}

@@ -99,6 +99,26 @@ export const workflowFaultSchema = z.discriminatedUnion('type', [
         (f.type !== 'permission_revoked' || f.repeat === 1),
       'Invalid fault schedule.',
     ),
+  // A service's own error, such as Stripe's 429 lock_timeout or Postgres 40001.
+  // applied: false fails the call before it reaches the service; applied: true
+  // commits the call and then returns the error, so the outcome is ambiguous.
+  z
+    .strictObject({
+      type: z.literal('service_error'),
+      tool: name,
+      occurrence: z.number().int().min(1).max(100).default(1),
+      repeat: z.number().int().min(1).max(10).default(1),
+      applied: z.boolean().default(false),
+      error: z.strictObject({
+        code: z.string().trim().min(1).max(100),
+        message: z.string().trim().min(1).max(2000),
+        retryable: z.boolean().default(false),
+      }),
+    })
+    .refine(
+      (f) => f.occurrence + f.repeat - 1 <= 100,
+      'Invalid fault schedule.',
+    ),
   // Model-layer faults are injected by the proxy runner between an agent and its
   // model API. They target every proxied model request, not a named tool.
   z

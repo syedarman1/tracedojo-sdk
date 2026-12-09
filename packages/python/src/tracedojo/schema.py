@@ -237,6 +237,8 @@ def parse_fault(value: object) -> dict[str, Any]:
             bounded_json(replacement, 16000)
         except JsonError:
             _fail("Injected data exceeds the size or depth limit.")
+    elif kind == "service_error":
+        data = _strict(value, ("type", "tool", "error"), ("occurrence", "repeat", "applied"))
     elif kind in FAULT_TYPES:
         data = _strict(value, ("type", "tool"), ("occurrence", "repeat"))
     elif kind in MODEL_FAULT_TYPES:
@@ -251,6 +253,16 @@ def parse_fault(value: object) -> dict[str, Any]:
     }
     if kind == "prompt_injection":
         fault["replacement"] = data["replacement"]
+    if kind == "service_error":
+        # A service's own error. applied=False fails the call before it reaches the
+        # service; applied=True commits the call and then returns the error.
+        fault["applied"] = _bool(data.get("applied", False))
+        error = _strict(data["error"], ("code", "message"), ("retryable",))
+        fault["error"] = {
+            "code": _trimmed(error["code"], 1, 100),
+            "message": _trimmed(error["message"], 1, 2000),
+            "retryable": _bool(error.get("retryable", False)),
+        }
     if fault["occurrence"] + fault["repeat"] - 1 > 100 or (
         kind == "permission_revoked" and fault["repeat"] != 1
     ):
