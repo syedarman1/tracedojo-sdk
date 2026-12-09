@@ -3,7 +3,11 @@
 
 import { z } from 'zod';
 import { boundedJson, type Json } from './schema.js';
-import { sanitizeJson } from './privacy.js';
+import {
+  finishDraft,
+  MAX_TRACE_SPANS,
+  type TraceDraft,
+} from './trace-draft.js';
 
 const runSchema = z.object({
   id: z.string().min(1).max(100),
@@ -18,33 +22,16 @@ const runSchema = z.object({
   child_runs: z.array(z.unknown()).optional(),
 });
 type Run = z.infer<typeof runSchema>;
-export interface LangSmithDraft {
-  schemaVersion: 'workflow-draft/1';
-  status: 'needs_review';
-  source: {
-    provider: 'langsmith';
-    traceId: string;
-    rootRunId: string;
-    name: string;
-  };
-  taskCandidate: string;
-  observedCalls: {
-    id: string;
-    name: string;
-    inputs: Record<string, Json>;
-    outputs?: Json;
-    error?: string;
-  }[];
-  required: string[];
-}
+/** Kept for compatibility: every importer now produces the same draft shape. */
+export type LangSmithDraft = TraceDraft;
 
 /** Accept a single nested run or a listRuns export containing one complete trace. */
 export function importLangSmithTrace(input: unknown): LangSmithDraft {
   boundedJson(input);
   const runs: Run[] = [];
   const visit = (value: unknown) => {
-    if (runs.length >= 500)
-      throw new Error('Import at most 500 spans from one trace.');
+    if (runs.length >= MAX_TRACE_SPANS)
+      throw new Error(`Import at most ${MAX_TRACE_SPANS} spans from one trace.`);
     const run = runSchema.parse(value);
     runs.push(run);
     for (const child of run.child_runs ?? []) visit(child);
@@ -89,47 +76,22 @@ export function importLangSmithTrace(input: unknown): LangSmithDraft {
   // With missing timestamps, retain export order instead of ordering by opaque IDs.
   if (calls.every((call) => call.start_time))
     calls.sort((a, b) => Date.parse(a.start_time!) - Date.parse(b.start_time!));
-  if (!calls.length)
-    throw new Error(
-      'No tool calls found. Export a complete agent trace including tool spans.',
-    );
   const candidate = [
     root.inputs.task,
     root.inputs.input,
     root.inputs.question,
   ].find((v) => typeof v === 'string');
-  const draft: LangSmithDraft = {
-    schemaVersion: 'workflow-draft/1',
-    status: 'needs_review',
-    source: {
-      provider: 'langsmith',
-      traceId,
-      rootRunId: root.id,
-      name: root.name,
-    },
-    taskCandidate: typeof candidate === 'string' ? candidate : '',
-    observedCalls: calls.map((r) => ({
+  return finishDraft(
+    { provider: 'langsmith', traceId, rootRunId: root.id, name: root.name },
+    typeof candidate === 'string' ? candidate : '',
+    calls.map((r) => ({
       id: r.id,
       name: r.name,
       inputs: r.inputs,
       ...(r.outputs !== undefined ? { outputs: r.outputs } : {}),
       ...(r.error ? { error: r.error } : {}),
     })),
-    required: [
-      'Review the task and tool inputs; recorded outputs are observations, not expected outcomes.',
-      'Supply starting state and isolated simulated tool implementations.',
-      'Define outcome checks and choose which tool failure to inject.',
-    ],
-  };
-  const sanitized = sanitizeJson(draft) as unknown as LangSmithDraft;
-  if (
-    new Set(calls.map((call) => call.name)).size !==
-    new Set(sanitized.observedCalls.map((call) => call.name)).size
-  )
-    throw new Error(
-      'Redaction would merge distinct tool names. Rename them before export.',
-    );
-  return sanitized;
+  );
 }
 
 /** Observed JSON shapes only; these do not prove a tool's complete API contract. */
@@ -169,7 +131,7 @@ function observedShape(values: Json[]): Json {
   return { type };
 }
 
-export function inferToolSignatures(draft: LangSmithDraft) {
+export function inferToolSignatures(draft: TraceDraft) {
   return [...new Set(draft.observedCalls.map((call) => call.name))].map(
     (name, index) => {
       const calls = draft.observedCalls.filter((call) => call.name === name);

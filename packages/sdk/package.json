@@ -52,6 +52,10 @@
       "types": "./dist/langsmith.d.ts",
       "default": "./dist/langsmith.js"
     },
+    "./traces": {
+      "types": "./dist/traces.d.ts",
+      "default": "./dist/traces.js"
+    },
     "./langchain": {
       "types": "./dist/langchain.d.ts",
       "default": "./dist/langchain.js"

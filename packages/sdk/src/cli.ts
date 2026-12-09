@@ -3,8 +3,9 @@
 // Copyright 2026 Syed Arman
 
 import { parseArgs } from "node:util";
-import { mkdir, open, readFile, stat, unlink } from "node:fs/promises";
-import { dirname, relative, resolve } from "node:path";
+import { mkdir, mkdtemp, open, readFile, rm, stat, unlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import {
@@ -21,14 +22,14 @@ import {
 } from "./schema.js";
 import { sanitizeWorkflowBatch } from "./privacy.js";
 import { parseProxyConfig } from "./proxy/config.js";
-import { importLangSmithTrace } from "./langsmith.js";
+import { importTrace, traceFormats, type TraceFormat } from "./traces.js";
 import { uploadMessage, uploadWorkflowReports } from "./upload.js";
 import { createStarter } from "./starter.js";
 import { workflowSummary } from "./summary.js";
 import { runDemo } from "./demo.js";
 import { templateWorlds } from "./worlds.js";
 import { faultPackIds } from "./fault-packs.js";
-import { createLangSmithStarter } from "./langsmith-starter.js";
+import { createTraceStarter } from "./langsmith-starter.js";
 import { writeFaultMatrix, testFaultMatrix } from "./matrix-cli.js";
 import type { MatrixOptions } from "./matrix.js";
 import { serveMcp } from "./mcp/server.js";
@@ -56,10 +57,11 @@ const help = `TraceDojo — test your agent against controlled tool failures
   tracedojo proxy --config dojo/proxy.json --out proxy-report.json
   tracedojo proxy connect booking
   tracedojo compare --base main-report.json --candidate pr-report.json --out comparison.json --summary comparison.md
-  tracedojo import-langsmith trace.json --out imported-dojo
+  tracedojo import trace.json --out imported-dojo       # LangSmith, OpenTelemetry, or JSON
+  tracedojo replay trace.json --out replay-report.json  # import and run in one step
   tracedojo mcp                                         # tools for Claude Code or Cursor
   tracedojo skill                                       # install the prove-the-fix skill
-  tracedojo import-langsmith trace.json --draft-only --out trace-draft.json
+  tracedojo import trace.json --draft-only --out trace-draft.json
   tracedojo upload dojo-report.json --url https://tracedojo.com --project PROJECT_UUID
 
 Uploads use TRACEDOJO_UPLOAD_TOKEN from your environment; credentials stay local.
@@ -102,9 +104,18 @@ and network. Simulated tools may be async and must operate only on their state
 draft. Deadlines are cooperative, not process isolation. Model API calls in your
 adapter may incur provider charges; the shipped reference agent uses no API.
 
-LangSmith imports create a runnable playback scaffold with TODOs and observed signatures.
-Use --draft-only for a JSON review draft. Recorded outputs do not establish correctness.
-Review the task, starting state, tool implementations, and outcome checks.
+import reads one trace and creates a runnable playback scaffold with TODOs and
+observed signatures. Recorded outputs do not establish correctness. Review the
+task, starting state, tool implementations, and outcome checks.
+  --format     auto (default), langsmith, otel (OTLP JSON or JSON Lines), or json
+               (a calls array, or an OpenAI or Anthropic messages transcript)
+  --draft-only Write a JSON review draft instead of a scaffold
+import-langsmith is import --format langsmith.
+
+replay imports a trace and runs its playback with no setup: a no-fault control,
+then a timeout on the first call that passes when playback reports it.
+  --format  as for import; --out, --summary, --commit as for test
+  --dojo    Keep the scaffold in this new directory (default: a temporary one)
 
 Exit codes: 0 pass, 1 failed checks, 2 invalid input, 3 incomplete/inconclusive.
 demo exits 0 when it reproduces both the expected failure and the passing fix.
@@ -116,6 +127,35 @@ async function readJson(file: string) {
   const input: unknown = JSON.parse(await readFile(file, "utf8"));
   boundedJson(input);
   return input;
+}
+
+/** A trace file: one JSON document, or JSON Lines (an OTLP file exporter writes one per line). */
+async function readTrace(file: string) {
+  if ((await stat(file)).size > 5_000_000)
+    throw new Error("JSON exceeds the 5 MB limit.");
+  const text = await readFile(file, "utf8");
+  let input: unknown;
+  try {
+    input = JSON.parse(text);
+  } catch {
+    const lines = text.split("\n").filter((line) => line.trim());
+    try {
+      input = lines.map((line) => JSON.parse(line) as unknown);
+    } catch {
+      throw new Error("The trace is not JSON or JSON Lines.");
+    }
+    if (lines.length < 2)
+      throw new Error("The trace is not JSON or JSON Lines.");
+  }
+  boundedJson(input);
+  return input;
+}
+
+function traceFormat(value: string | undefined): TraceFormat {
+  const format = (value ?? "auto") as TraceFormat;
+  if (!traceFormats.includes(format))
+    throw new Error("--format must be auto, langsmith, otel, or json.");
+  return format;
 }
 
 async function main() {
@@ -145,9 +185,17 @@ async function main() {
       port: { type: "string" },
       scenarios: { type: "string" },
       "out-dir": { type: "string" },
+      format: { type: "string" },
+      dojo: { type: "string" },
     },
   });
-  const command = positionals[0];
+  let command = positionals[0];
+  if (command === "import-langsmith") {
+    if (values.format !== undefined)
+      throw new Error("import-langsmith reads LangSmith only. Use import --format.");
+    command = "import";
+    values.format = "langsmith";
+  }
   if (!command || values.help) {
     console.log(help);
     return;
@@ -318,6 +366,10 @@ async function main() {
     console.log(uploadMessage(receipt));
     return;
   }
+  if (command === "replay") {
+    await replay(positionals, values);
+    return;
+  }
   if (command === "compare") {
     if (
       positionals.length !== 1 ||
@@ -399,12 +451,12 @@ async function main() {
           ? ["out", "ci", "template", "virtual-time", "fault-pack"]
           : command === "templates"
             ? []
-            : command === "import-langsmith"
-              ? ["out", "draft-only"]
+            : command === "import"
+              ? ["out", "draft-only", "format"]
               : ["out"];
   if (
     Object.keys(values).some((key) => !allowed.includes(key)) ||
-    positionals.length !== (command === "import-langsmith" ? 2 : 1)
+    positionals.length !== (command === "import" ? 2 : 1)
   )
     throw new Error("Unsupported arguments. See --help.");
   if (command === "templates") {
@@ -453,15 +505,16 @@ async function main() {
     );
     return;
   }
-  if (!["test", "proxy", "import-langsmith"].includes(command))
+  if (!["test", "proxy", "import"].includes(command))
     throw new Error("Unknown command. See --help.");
-  if (!values.out && command === "import-langsmith")
+  const format = traceFormat(values.format);
+  if (!values.out && command === "import")
     throw new Error(
       "Choose a new --out directory (or file with --draft-only). Existing files are never overwritten.",
     );
-  if (command === "import-langsmith" && !values["draft-only"]) {
-    const result = await createLangSmithStarter(
-      await readJson(resolve(positionals[1]!)),
+  if (command === "import" && !values["draft-only"]) {
+    const result = await createTraceStarter(
+      importTrace(await readTrace(resolve(positionals[1]!)), format),
       resolve(values.out!),
     );
     console.log(
@@ -522,9 +575,10 @@ async function main() {
       await mkdir(dirname(resolve(values.summary)), { recursive: true });
       summaryOutput = await open(resolve(values.summary), "wx", 0o600);
     }
-    if (command === "import-langsmith") {
-      const draft = importLangSmithTrace(
-        await readJson(resolve(positionals[1]!)),
+    if (command === "import") {
+      const draft = importTrace(
+        await readTrace(resolve(positionals[1]!)),
+        format,
       );
       await output.writeFile(JSON.stringify(draft, null, 2) + "\n");
       saved = true;
@@ -657,3 +711,93 @@ function unreachedLine(run: WorkflowReport): string | undefined {
       : `never called ${fault.tool}`;
   return `The agent ${reached}, so this fault was not tested. Remove the scenario or point it at a call your agent makes.`;
 }
+
+/**
+ * Imports a trace, writes its playback scaffold, and runs it in one step.
+ * The report is ordinary test evidence; the scaffold is temporary unless --dojo.
+ */
+async function replay(
+  positionals: string[],
+  values: Record<string, string | boolean | undefined>,
+) {
+  const allowed = ["format", "dojo", "out", "summary", "commit"];
+  if (
+    positionals.length !== 2 ||
+    Object.keys(values).some((key) => !allowed.includes(key))
+  )
+    throw new Error("replay takes one trace file. See --help.");
+  const option = (key: string) =>
+    typeof values[key] === "string" ? (values[key] as string) : undefined;
+  const commit = option("commit");
+  if (commit !== undefined) commitShaSchema.parse(commit);
+  const draft = importTrace(
+    await readTrace(resolve(positionals[1]!)),
+    traceFormat(option("format")),
+  );
+  const kept = option("dojo");
+  const scratch = kept
+    ? undefined
+    : await mkdtemp(join(tmpdir(), "tracedojo-replay-"));
+  const directory = kept ? resolve(kept) : join(scratch!, "dojo");
+  const destination = resolve(
+    option("out") ?? `.tracedojo/reports/${randomUUID()}.json`,
+  );
+  const summaryPath = option("summary");
+  let output: Awaited<ReturnType<typeof open>> | undefined;
+  let summaryOutput: Awaited<ReturnType<typeof open>> | undefined;
+  let saved = false;
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  process.once("SIGINT", cancel);
+  process.once("SIGTERM", cancel);
+  try {
+    // Reserve the report paths before writing the scaffold or running anything.
+    await mkdir(dirname(destination), { recursive: true });
+    output = await open(destination, "wx", 0o600);
+    if (summaryPath) {
+      await mkdir(dirname(resolve(summaryPath)), { recursive: true });
+      summaryOutput = await open(resolve(summaryPath), "wx", 0o600);
+    }
+    const scaffold = await createTraceStarter(draft, directory, {
+      replay: true,
+    });
+    console.log(
+      `Replaying ${plural(scaffold.calls, "recorded call")} to ${plural(scaffold.tools, "tool")} from the ${{ langsmith: "LangSmith", otel: "OpenTelemetry", json: "JSON" }[draft.source.provider]} trace. Scripted playback; no model or service is called.`,
+    );
+    const workflow = parseWorkflow(
+      await readJson(join(directory, "workflow.json")),
+    );
+    const adapter: WorkflowAdapter = await import(
+      pathToFileURL(join(directory, "adapter.mjs")).href
+    );
+    const batch = sanitizeWorkflowBatch(
+      await runWorkflow(workflow, adapter, {
+        signal: controller.signal,
+        commitSha: commit,
+      }),
+    );
+    await output.writeFile(JSON.stringify(batch, null, 2) + "\n");
+    saved = true;
+    if (summaryOutput) await summaryOutput.writeFile(workflowSummary(batch));
+    printBatch(batch, destination);
+    if (batch.baseline.status !== "passed")
+      console.log(
+        "Playback stops at a recorded error, a missing output, or calls with the same inputs and different results. Rerun with --dojo DIR and implement those tools in its adapter.mjs.",
+      );
+    if (kept)
+      console.log(
+        `Scaffold kept in ${directory}. Its README.md lists the TODOs that turn it into a test of your agent.`,
+      );
+    process.exitCode = workflowExitCode(batch);
+  } finally {
+    process.removeListener("SIGINT", cancel);
+    process.removeListener("SIGTERM", cancel);
+    await output?.close();
+    await summaryOutput?.close();
+    if (output && !saved) await unlink(destination);
+    if (summaryOutput && !saved) await unlink(resolve(summaryPath!));
+    if (scratch) await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;

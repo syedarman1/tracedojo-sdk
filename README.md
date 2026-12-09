@@ -131,8 +131,10 @@ claude mcp add tracedojo -- npx -y tracedojo@0.4.0 mcp
 npx tracedojo@0.4.0 skill
 ```
 
-`tracedojo mcp` gives a coding agent four tools for the suite in the current
-repository: `list_scenarios`, `run_tests`, `explain_failure`, and `compare`.
+`tracedojo mcp` gives a coding agent five tools for the suite in the current
+repository: `list_scenarios`, `run_tests`, `explain_failure`, `compare`, and
+`scenario_history`, which reads saved reports by commit and names the commit
+where a passing scenario started failing.
 The `prove-the-fix` skill has it reproduce a failure, fix the code, rerun the
 same scenario, and put the before and after comparison in the pull request.
 See the [setup guide](docs/WORKFLOWS.md#use-with-claude-code-or-cursor).
@@ -140,11 +142,15 @@ See the [setup guide](docs/WORKFLOWS.md#use-with-claude-code-or-cursor).
 ## Start from a production trace
 
 ```sh
-npx tracedojo import-langsmith trace.json --out imported-dojo
+npx tracedojo replay trace.json                    # does the trace play back?
+npx tracedojo import trace.json --out imported-dojo
 ```
 
-Generates a runnable playback adapter with observed tool signatures and review
-TODOs — a starting point for a real test, not a test of your agent by itself.
+Reads LangSmith exports, OpenTelemetry traces (OTLP JSON with GenAI or
+OpenInference tool spans), and raw JSON: a list of tool calls or an OpenAI or
+Anthropic messages transcript. `replay` runs the recorded calls in one step;
+`import` generates a runnable playback adapter with observed tool signatures and
+review TODOs — a starting point for a real test, not a test of your agent by itself.
 
 ## Real-model evidence
 

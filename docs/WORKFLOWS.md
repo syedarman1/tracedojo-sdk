@@ -646,12 +646,43 @@ The CLI prints a link to the project. Upload retries preserve local evidence and
 deduplicate the same reports. Tokens can be revoked in project settings. Never
 commit credentials or include them in workflow configurations.
 
-## Start from a LangSmith trace
+## Start from a production trace
 
-Import one complete JSON trace containing its root and tool spans:
+`tracedojo import` and `tracedojo replay` read one complete trace in any of these
+formats. The format is detected from the file; pass `--format` to choose it.
+
+| `--format`  | Input |
+| ----------- | ----- |
+| `langsmith` | A nested run or a `listRuns` export with exactly one root run. |
+| `otel`      | OTLP JSON (`resourceSpans`), or JSON Lines of OTLP documents as the collector's file exporter writes them. Tool spans are those with `gen_ai.operation.name` = `execute_tool` (arguments in `gen_ai.tool.call.arguments`, result in `gen_ai.tool.call.result`) or OpenInference `openinference.span.kind` = `TOOL` (`tool.name`, `input.value`, `output.value`). An error status marks a failed call. The task comes from the root span's `tracedojo.task` or `input.value`, or the first user message in `gen_ai.input.messages`. |
+| `json`      | `{ "task": "...", "calls": [{ "name", "arguments", "result", "error" }] }` (also `input`/`inputs`/`args` and `output`/`outputs`), a bare array of calls, or a `messages` transcript in the OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages shape. Tool calls are paired with their results by id. |
+
+All formats accept one trace of up to 500 spans or tool calls, and every draft is
+redacted with the same patterns as reports.
+
+### Replay a trace in one step
 
 ```sh
-npx --no-install tracedojo import-langsmith trace.json --out imported-dojo
+npx --no-install tracedojo replay trace.json --out replay-report.json
+```
+
+`replay` imports the trace, writes a playback scaffold to a temporary directory,
+and runs it like `tracedojo test`: a no-fault control that replays the recorded
+calls in order, then a timeout before the first call. That scenario passes when
+playback reports the interruption instead of claiming completion, so a trace
+with successful, unambiguous outputs exits 0. A recorded error, a missing output,
+or the same inputs returning different results block the control (exit 3) until
+those tools are implemented. `--out`, `--summary`, and `--commit` work as for
+`test`. Pass `--dojo DIR` to keep the scaffold; `tracedojo test` on that directory
+reproduces the same report.
+
+Replay proves the recorded calls play back. It does not run your agent or check
+application correctness. No model or service is contacted.
+
+### Turn a trace into a test
+
+```sh
+npx --no-install tracedojo import trace.json --out imported-dojo
 npx --no-install tracedojo test --config imported-dojo/workflow.json --adapter imported-dojo/adapter.mjs
 ```
 
@@ -669,9 +700,10 @@ Review write/read classifications before choosing write faults. Export order is
 preserved when timestamps are incomplete; playback does not reconstruct parallel
 scheduling. No model or service is contacted by the generated code.
 
-The dashboard still produces a review draft. For the same JSON-only output from
-the CLI, use `import-langsmith trace.json --draft-only --out trace-draft.json`.
-Direct LangSmith API synchronization is not implemented.
+The dashboard still produces a review draft from LangSmith exports. For the same
+JSON-only output from the CLI, use `import trace.json --draft-only --out
+trace-draft.json`. `import-langsmith` remains as `import --format langsmith`.
+Direct LangSmith or OpenTelemetry collector synchronization is not implemented.
 
 For complete stateful examples, run `npx --no-install tracedojo templates`, then
 `npx --no-install tracedojo init --template refunds --out dojo`. Ten worlds cover calendar,
@@ -868,9 +900,37 @@ Cursor, in `.cursor/mcp.json`:
 | `run_tests` | Runs the control and the chosen scenarios (`scenarios`, `trials` 1 to 20) in a fresh process, so edited agent code is reloaded. Saves a new report and returns its path and summary. |
 | `explain_failure` | For each run that did not pass: the fault, the failed checks, what the agent saw, and what its tools changed. |
 | `compare` | Compares a base report with a candidate: better or same, worse, or incomplete. |
+| `scenario_history` | Each scenario's pass rate by commit, in the order of the current branch's Git history, and the commit (or commit range) where the newest failure began. Optional `scenario` and `paths`. |
 
 Paths passed to the tools must stay inside the repository. No tool edits
 scenarios or checks.
+
+### Find the commit that broke a scenario
+
+`run_tests` labels its report with the current commit when the working tree
+has no uncommitted changes outside `.tracedojo/`, and says `Commit: none` when
+it does, because a run of uncommitted code is not evidence about any commit.
+
+`scenario_history` reads every report under `.tracedojo/` (including
+`tracedojo test --commit <sha>` reports) and any files or directories you pass
+in `paths`, such as downloaded CI reports or a hosted project export
+(`.jsonl`). Reports without a commit label are counted and left out. For each
+scenario it lists the pass rate at each recorded commit on the current branch,
+oldest first, then gives a verdict:
+
+- **Broke at a commit:** the last passing record is the parent of the first
+  failing one.
+- **Broke between two commits:** it lists up to 20 commits in that range. Check
+  one out and call `run_tests` with the same scenario and trials to narrow it.
+- **Failing in every recorded commit** or **passing at the newest commit.**
+
+A commit counts as failing when any trial failed under the fault, and as
+inconclusive when its no-fault control failed or trials are missing;
+inconclusive commits never decide the verdict. Commits outside the current
+branch's history (other branches, rewritten commits, or beyond a shallow clone)
+are listed separately. When reports come from different versions of the suite,
+such as a different scenario selection or an edited config, the output says so,
+so check whether the scenario itself changed.
 
 Install the `prove-the-fix` skill so Claude Code follows the reproduce, fix,
 rerun, and compare loop:

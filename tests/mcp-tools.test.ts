@@ -41,10 +41,10 @@ async function breakAdapter(cwd: string) {
 
 const reportPath = (text: string) => /^Report: (.+)$/m.exec(text)?.[1] ?? '';
 
-test('declares four tools', () => {
+test('declares five tools', () => {
   assert.deepEqual(
     toolDefs.map((t) => t.name),
-    ['list_scenarios', 'run_tests', 'explain_failure', 'compare'],
+    ['list_scenarios', 'run_tests', 'explain_failure', 'compare', 'scenario_history'],
   );
 });
 
