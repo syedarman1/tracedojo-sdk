@@ -16,10 +16,8 @@ const cliPath = resolve('packages/sdk/dist/cli.js');
 
 async function starter() {
   const cwd = await mkdtemp(join(tmpdir(), 'dojo-mcp-tools-'));
-  assert.equal(
-    spawnSync(process.execPath, [cliPath, 'init'], { cwd }).status,
-    0,
-  );
+  const init = spawnSync(process.execPath, [cliPath, 'init'], { cwd, encoding: 'utf8' });
+  assert.equal(init.status, 0, `init failed: ${init.stderr}`);
   const options: McpOptions = {
     cwd,
     config: 'dojo/workflow.json',
