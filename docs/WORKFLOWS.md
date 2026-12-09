@@ -39,8 +39,11 @@ matching `--config` and `--adapter` paths to `test`.
 
 To see a complete failure and fix immediately, run `npx tracedojo@0.5.0 demo`.
 It saves `before.json` and `after.json` in a new directory under `.tracedojo/`.
-Import both in the Workflows page. This scripted demo requires no model key
-or repository checkout.
+Run `npx tracedojo@0.5.0 explain` on either report to read, in the terminal,
+which checks failed, what the agent saw, and what the tools actually changed.
+No account is needed. To browse them in a dashboard, import both in the
+Workflows page. This scripted demo requires no model key or repository
+checkout.
 
 ### Python
 

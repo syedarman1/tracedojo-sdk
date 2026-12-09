@@ -34,6 +34,7 @@ import { writeFaultMatrix, testFaultMatrix } from "./matrix-cli.js";
 import type { MatrixOptions } from "./matrix.js";
 import { serveMcp } from "./mcp/server.js";
 import { sdkVersion } from "./version.js";
+import { explainFailures } from "./mcp/explain.js";
 import { connectStdio, DEFAULT_PROXY_PORT, runProxy } from "./proxy/run.js";
 import {
   compareWorkflowBatches,
@@ -44,6 +45,7 @@ import {
 const help = `TraceDojo — test your agent against controlled tool failures
 
   tracedojo demo
+  tracedojo explain report.json                       # what failed, what the agent saw, what changed
   tracedojo init --out dojo --ci
   tracedojo templates
   tracedojo init --template refunds --out dojo
@@ -448,6 +450,13 @@ async function main() {
     }
     return;
   }
+  if (command === "explain") {
+    if (Object.keys(values).length || positionals.length !== 2)
+      throw new Error("Usage: tracedojo explain report.json");
+    const report = JSON.parse(await readFile(resolve(positionals[1]!), "utf8"));
+    console.log(explainFailures(report));
+    return;
+  }
   const allowed =
     command === "test"
       ? ["config", "adapter", "out", "trials", "summary", "commit", "scenarios"]
@@ -507,7 +516,7 @@ async function main() {
       "Both no-fault controls passed. Scripted example; no model calls.",
     );
     console.log(
-      `Open before.json and after.json from ${directory} in a project at https://tracedojo.com (sign-in required), using Workflows → Preview report. Preview does not save reports.\nLocal dashboard and upload instructions: https://tracedojo.com/docs#inspect-and-save-reports`,
+      `See what the agent saw and what changed:\n  npx tracedojo explain ${relative(process.cwd(), join(directory, "before.json")) || join(directory, "before.json")}\nTo browse the reports in a dashboard, see https://tracedojo.com/docs#inspect-and-save-reports`,
     );
     return;
   }
