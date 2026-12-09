@@ -13,7 +13,8 @@ const cli = resolve('packages/sdk/dist/cli.js');
 /** Starts `tracedojo mcp` in a fresh starter repository. */
 async function server() {
   const cwd = await mkdtemp(join(tmpdir(), 'dojo-mcp-server-'));
-  assert.equal(spawnSync(process.execPath, [cli, 'init'], { cwd }).status, 0);
+  const init = spawnSync(process.execPath, [cli, 'init'], { cwd, encoding: 'utf8' });
+  assert.equal(init.status, 0, `init failed: ${init.stderr}`);
   const child = spawn(process.execPath, [cli, 'mcp'], {
     cwd,
     stdio: ['pipe', 'pipe', 'pipe'],

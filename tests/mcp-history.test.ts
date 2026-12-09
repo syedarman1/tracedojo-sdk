@@ -31,7 +31,8 @@ function git(cwd: string, ...args: string[]) {
 
 async function repo() {
   const cwd = await mkdtemp(join(tmpdir(), 'dojo-mcp-history-'));
-  assert.equal(spawnSync(process.execPath, [cliPath, 'init'], { cwd }).status, 0);
+  const init = spawnSync(process.execPath, [cliPath, 'init'], { cwd, encoding: 'utf8' });
+  assert.equal(init.status, 0, `init failed: ${init.stderr}`);
   await writeFile(join(cwd, '.gitignore'), '.tracedojo/\n');
   git(cwd, 'init', '-q', '-b', 'main');
   git(cwd, 'add', '-A');
