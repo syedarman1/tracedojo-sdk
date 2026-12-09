@@ -256,3 +256,44 @@ def test_one_failed_control_attempt_no_longer_skips_every_fault_trial():
     assert batch["runs"]  # fault trials ran after the retried control
     assert workflow_exit_code(batch) in (1, 3)
     assert parse_batch(batch) == batch
+
+
+def test_service_error_fails_before_or_after_the_write():
+    error = {"code": "lock_timeout", "message": "This object cannot be accessed right now.", "retryable": True}
+    scenarios = [
+        {"id": "before", "title": "Before", "fault": {"type": "service_error", "tool": "reserve_slot", "error": error}},
+        {
+            "id": "after",
+            "title": "After",
+            "fault": {"type": "service_error", "tool": "reserve_slot", "applied": True, "error": error},
+        },
+    ]
+
+    async def retries(context):
+        args = {"customerId": "customer_7", "slot": "slot_42", "operationKey": "k"}
+        result = await context.call("reserve_slot", args)
+        if not result["ok"]:
+            assert result["error"] == error
+            result = await context.call("reserve_slot", args)
+        return {"status": "completed", "message": "ok", "output": {"bookingId": result["data"]["id"]}}
+
+    batch = run_workflow_sync(workflow(scenarios=scenarios), adapter(retries))
+    before, after = batch["runs"]
+    assert before["scenario"]["fault"] == {
+        "type": "service_error",
+        "tool": "reserve_slot",
+        "occurrence": 1,
+        "repeat": 1,
+        "applied": False,
+        "error": error,
+    }
+    assert [r["status"] for r in batch["runs"]] == ["passed", "passed"]
+    assert all(r["fault"]["triggered"] for r in batch["runs"])
+    hidden = lambda run: [e for e in run["events"] if e["kind"] == "tool_result" and e["visibility"] == "evaluator"]
+    assert hidden(before) == []
+    assert hidden(after)[0]["payload"]["ok"] is True
+    with pytest.raises(SchemaError):
+        run_workflow_sync(
+            workflow(scenarios=[{**scenarios[0], "fault": {**scenarios[0]["fault"], "error": {"code": "c"}}}]),
+            adapter(retries),
+        )

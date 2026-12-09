@@ -65,6 +65,19 @@ def suite(name: str) -> dict[str, Any]:
         return {**suite("booking"), "clock": {"mode": "virtual"}}
     if name in ("stale-read", "duplicate-delivery", "prompt-injection"):
         return loads((SDK / "templates" / "faults" / name / "workflow.json").read_text("utf-8"))
+    if name == "booking-service-error":
+        error = {"code": "lock_timeout", "message": "Locked.", "retryable": True}
+        return {
+            **suite("booking"),
+            "scenarios": [
+                {"id": "before", "title": "Before", "fault": {"type": "service_error", "tool": "reserve_slot", "error": error}},
+                {
+                    "id": "after",
+                    "title": "After",
+                    "fault": {"type": "service_error", "tool": "reserve_slot", "applied": True, "error": error},
+                },
+            ],
+        }
     if name == "stale-read-repeat":
         workflow = suite("stale-read")
         workflow["scenarios"][0]["fault"]["repeat"] = 2
@@ -82,6 +95,8 @@ CASES = [
     ("booking", "new-key", "booking", 1),
     ("booking", "stable", "booking", 3),
     ("booking", "virtual-stable", "booking-virtual", 1),
+    ("booking", "stable", "booking-service-error", 1),
+    ("booking", "new-key", "booking-service-error", 1),
     ("booking", "virtual-new-key", "booking-virtual", 2),
     ("faults", "stale-read:safe", "stale-read", 1),
     ("faults", "stale-read:unsafe", "stale-read", 1),
@@ -169,7 +184,7 @@ def test_cases_exercise_every_fault_check_and_outcome() -> None:
             checks.update(d["type"] for d in report["definitions"])
             statuses.add(report["status"])
             issues.add(report.get("issue"))
-    assert faults == {"none", *tracedojo.schema.FAULT_TYPES, "prompt_injection"}
+    assert faults == {"none", *tracedojo.schema.FAULT_TYPES, "prompt_injection", "service_error"}
     assert checks == {
         "count",
         "equals",
@@ -385,6 +400,13 @@ def test_workflow_parsing_matches_zod() -> None:
         {**base, "scenarios": [{"id": "a", "title": "x", "fault": {"type": "permission_revoked", "tool": "t", "repeat": 2}}]},
         {**base, "scenarios": [{"id": "a", "title": "x", "fault": {"type": "unavailable", "tool": "t", "occurrence": 100, "repeat": 2}}]},
         {**base, "scenarios": [{"id": "a", "title": "x", "fault": {"type": "prompt_injection", "tool": "t"}}]},
+        {**base, "scenarios": [{"id": "a", "title": "x", "fault": {"type": "service_error", "tool": "t", "error": {"code": " c ", "message": "m"}}}]},
+        {**base, "scenarios": [{"id": "a", "title": "x", "fault": {"type": "service_error", "tool": "t", "applied": True, "error": {"code": "c", "message": "m", "retryable": True}}}]},
+        {**base, "scenarios": [{"id": "a", "title": "x", "fault": {"type": "service_error", "tool": "t", "applied": 1, "error": {"code": "c", "message": "m"}}}]},
+        {**base, "scenarios": [{"id": "a", "title": "x", "fault": {"type": "service_error", "tool": "t", "error": {"code": "c", "message": "  "}}}]},
+        {**base, "scenarios": [{"id": "a", "title": "x", "fault": {"type": "service_error", "tool": "t", "error": {"code": "c", "message": "m", "status": 500}}}]},
+        {**base, "scenarios": [{"id": "a", "title": "x", "fault": {"type": "service_error", "tool": "t"}}]},
+        {**base, "scenarios": [{"id": "a", "title": "x", "fault": {"type": "service_error", "tool": "t", "error": {"code": "c" * 101, "message": "m"}}}]},
         {**base, "scenarios": [{"id": "a", "title": "x", "fault": {"type": "prompt_injection", "tool": "t", "replacement": None}}]},
         {**base, "checks": [{"id": "c", "label": "l", "type": "tool_calls", "tool": "t"}]},
         {**base, "checks": [{"id": "c", "label": "l", "type": "tool_calls", "tool": "t", "min": 3, "max": 2}]},

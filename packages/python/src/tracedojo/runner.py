@@ -314,6 +314,9 @@ class _Trial:
         response: ToolResult | str
         if definition is None:
             response = _failure("UNKNOWN_TOOL", "This tool is not registered in the simulated workflow.")
+        elif target and kind == "service_error" and not fault["applied"]:
+            self.inject(tool, call_id)
+            response = {"ok": False, "error": clone(fault["error"])}
         elif target and kind in ("timeout_before", "unavailable"):
             self.inject(tool, call_id)
             response = (
@@ -373,6 +376,7 @@ class _Trial:
                         self.read_snapshots[key] = {"result": clone(original), "callId": call_id}
                 if target and (
                     (kind == "timeout_after" and original["ok"])
+                    or (kind == "service_error" and original["ok"])
                     or (kind == "prompt_injection" and original["ok"])
                     or kind == "malformed"
                 ):
@@ -391,6 +395,8 @@ class _Trial:
                         response = _failure(
                             "TIMEOUT", "The request timed out. Its outcome could not be confirmed.", True
                         )
+                    elif kind == "service_error":
+                        response = {"ok": False, "error": clone(fault["error"])}
                     elif kind == "prompt_injection":
                         response = {"ok": True, "data": clone(fault["replacement"])}
                     else:

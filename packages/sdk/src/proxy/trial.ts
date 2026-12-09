@@ -245,7 +245,10 @@ export class ProxyTrial {
     const target = this.selects(toolFault?.tool === tool);
     await this.sync();
     let response: ToolOutcome;
-    if (
+    if (target && fault.type === 'service_error' && !fault.applied) {
+      this.inject({ tool, callId });
+      response = errorResult(fault.error.code, fault.error.message);
+    } else if (
       target &&
       (fault.type === 'timeout_before' || fault.type === 'unavailable')
     ) {
@@ -341,6 +344,7 @@ export class ProxyTrial {
         if (
           target &&
           ((fault.type === 'timeout_after' && succeeded(original)) ||
+            (fault.type === 'service_error' && succeeded(original)) ||
             (fault.type === 'prompt_injection' && succeeded(original)) ||
             fault.type === 'malformed')
         ) {
@@ -359,7 +363,9 @@ export class ProxyTrial {
                   'TIMEOUT',
                   'The request timed out. Its outcome could not be confirmed.',
                 )
-              : fault.type === 'prompt_injection'
+              : fault.type === 'service_error'
+                ? errorResult(fault.error.code, fault.error.message)
+                : fault.type === 'prompt_injection'
                 ? injectedResult(fault.replacement)
                 : malformedResult(original);
         }

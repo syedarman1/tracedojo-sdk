@@ -239,6 +239,30 @@ test('every tool fault runs against a real MCP server through the stdio shim', a
   }
 });
 
+test('service_error faults reach a real MCP agent before and after a committed write', async () => {
+  const error = { code: 'lock_timeout', message: 'This object cannot be accessed right now.', retryable: true };
+  const s = await setup([
+    { id: 'error-before', title: 'Error before', fault: { type: 'service_error', tool: 'reserve_slot', error } },
+    { id: 'error-after', title: 'Error after commit', fault: { type: 'service_error', tool: 'reserve_slot', applied: true, error } },
+  ]);
+  try {
+    const batch = await s.run();
+    assertValid(batch);
+    assert.deepEqual(batch.runs.map((r) => [r.status, r.fault.triggered]), [['passed', true], ['passed', true]]);
+    for (const run of batch.runs) {
+      const delivered = run.events.find(
+        (e) => e.kind === 'tool_result' && e.visibility === 'agent' && e.tool === 'reserve_slot',
+      )!;
+      assert.match(JSON.stringify(delivered.payload), /lock_timeout: This object cannot be accessed right now\./);
+    }
+    const [before, after] = batch.runs;
+    assert.ok(!before!.events.some((e) => e.kind === 'tool_result' && e.visibility === 'evaluator'));
+    assert.ok(after!.events.some((e) => e.kind === 'tool_result' && e.visibility === 'evaluator' && e.detail.startsWith('Original')));
+  } finally {
+    await s.cleanup();
+  }
+});
+
 test('a non-idempotent agent fails, and compare gates it as a regression', async () => {
   const safe = await setup([writeFault('timeout_after')]);
   const unsafe = await setup([writeFault('timeout_after')], {
