@@ -5,7 +5,7 @@
 import { parseArgs } from "node:util";
 import { mkdir, open, readFile, stat, unlink } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import {
   runWorkflow,
@@ -30,6 +30,7 @@ import { templateWorlds } from "./worlds.js";
 import { createLangSmithStarter } from "./langsmith-starter.js";
 import { writeFaultMatrix, testFaultMatrix } from "./matrix-cli.js";
 import type { MatrixOptions } from "./matrix.js";
+import { serveMcp } from "./mcp/server.js";
 import { connectStdio, DEFAULT_PROXY_PORT, runProxy } from "./proxy/run.js";
 import {
   compareWorkflowBatches,
@@ -54,6 +55,7 @@ const help = `TraceDojo — test your agent against controlled tool failures
   tracedojo proxy connect booking
   tracedojo compare --base main-report.json --candidate pr-report.json --out comparison.json --summary comparison.md
   tracedojo import-langsmith trace.json --out imported-dojo
+  tracedojo mcp                                         # tools for Claude Code or Cursor
   tracedojo import-langsmith trace.json --draft-only --out trace-draft.json
   tracedojo upload dojo-report.json --url https://tracedojo.com --project PROJECT_UUID
 
@@ -134,6 +136,7 @@ async function main() {
       commit: { type: "string" },
       port: { type: "string" },
       scenarios: { type: "string" },
+      "out-dir": { type: "string" },
     },
   });
   const command = positionals[0];
@@ -213,6 +216,26 @@ async function main() {
         process.removeListener("SIGTERM", cancel);
       }
     }
+    return;
+  }
+  if (command === "mcp") {
+    if (
+      positionals.length !== 1 ||
+      Object.keys(values).some(
+        (key) => !["config", "adapter", "out-dir"].includes(key),
+      )
+    )
+      throw new Error(
+        "Use: tracedojo mcp [--config dojo/workflow.json] [--adapter dojo/adapter.mjs] [--out-dir .tracedojo/mcp]",
+      );
+    // stdout carries the MCP protocol only; nothing else may print here.
+    await serveMcp({
+      cwd: process.cwd(),
+      config: values.config ?? "dojo/workflow.json",
+      adapter: values.adapter ?? "dojo/adapter.mjs",
+      outDir: values["out-dir"] ?? ".tracedojo/mcp",
+      cliPath: fileURLToPath(import.meta.url),
+    });
     return;
   }
   if (command === "proxy" && positionals[1] === "connect") {
