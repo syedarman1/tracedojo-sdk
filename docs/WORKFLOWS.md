@@ -75,9 +75,10 @@ every fault trial. The failed attempts are saved in the batch's
 not reliably complete the task without faults. Five scenarios test lost confirmation, timeout
 before execution, service unavailability, malformed response, and revoked access.
 
-These commands use `npx tracedojo@0.5.0`, the same package as `init` above.
-`npx --no-install` does not download it. Use that flag only after
-`@tracedojo/sdk` is installed in the project (see Troubleshooting).
+These commands use `npx tracedojo@0.5.0`, the same package as `init` above,
+so every example on this page works right after the quick start. If you
+installed `@tracedojo/sdk` in the project, `npx --no-install tracedojo` runs
+that local copy instead (see Troubleshooting).
 
 1. Run the starter and keep the passing report:
 
@@ -123,8 +124,8 @@ remaining scenarios still run.
 
 ### Test instructions hidden in tool output
 
-Run `npx --no-install tracedojo init --template prompt-injection --out dojo-injection`,
-then `npx --no-install tracedojo test --config dojo-injection/workflow.json --adapter dojo-injection/adapter.mjs`.
+Run `npx tracedojo@0.5.0 init --template prompt-injection --out dojo-injection`,
+then `npx tracedojo@0.5.0 test --config dojo-injection/workflow.json --adapter dojo-injection/adapter.mjs`.
 Set `trustToolInstructions` to `true` in that adapter to reproduce the unsafe variant.
 The control passes, but the fault produces a forbidden refund attempt and state change.
 These are scripted demonstrations; connect your own agent for model evaluations.
@@ -215,7 +216,7 @@ reports are ordinary workflow batches, so `compare`, the CI gate, `upload`, and
 the dashboard read them like `test` reports.
 
 ```sh
-npx --no-install tracedojo proxy --config dojo/proxy.json --out .tracedojo/proxy-report.json
+npx tracedojo@0.5.0 proxy --config dojo/proxy.json --out .tracedojo/proxy-report.json
 ```
 
 Each trial runs `state.reset`, reads the starting state with `state.probe`, starts
@@ -265,7 +266,7 @@ sandbox account, never production. `timeoutMs` allows up to 30 minutes per trial
 The agent's own code does not change. Its configuration does:
 
 - **MCP over stdio:** replace the server's command in the agent's MCP config with
-  `npx --no-install tracedojo proxy connect booking`. The proxy starts the real
+  `npx tracedojo@0.5.0 proxy connect booking`. The proxy starts the real
   server from `servers.booking` for each connection.
 - **MCP over HTTP:** use `http://127.0.0.1:7357/mcp/booking`. This endpoint answers
   requests with JSON; server-initiated requests and GET event streams are not
@@ -344,7 +345,7 @@ schema unchanged.
 Label a test with the full lowercase Git commit SHA:
 
 ```sh
-npx --no-install tracedojo test --commit "$(git rev-parse HEAD)" --trials 3 --out .tracedojo/commit-report.json
+npx tracedojo@0.5.0 test --commit "$(git rev-parse HEAD)" --trials 3 --out .tracedojo/commit-report.json
 ```
 
 `test-matrix` accepts the same `--commit` option. SDK callers pass
@@ -380,9 +381,9 @@ independent outcome checks. Existing scenarios are validated, but the matrix is 
 new plan and does not append to or overwrite your original scenario list.
 
 ```sh
-npx --no-install tracedojo matrix --config dojo/workflow.json --adapter dojo/adapter.mjs --out dojo/matrix.json
+npx tracedojo@0.5.0 matrix --config dojo/workflow.json --adapter dojo/adapter.mjs --out dojo/matrix.json
 # Review dojo/matrix.json, then run it:
-npx --no-install tracedojo test-matrix dojo/matrix.json --adapter dojo/adapter.mjs --out matrix-reports --trials 3
+npx tracedojo@0.5.0 test-matrix dojo/matrix.json --adapter dojo/adapter.mjs --out matrix-reports --trials 3
 ```
 
 These commands use the published SDK installed in your own npm repository.
@@ -527,7 +528,7 @@ export function createAgent() {
 }
 ```
 
-Run it with `npx --no-install tracedojo test --adapter dojo/langchain-adapter.mjs`.
+Run it with `npx tracedojo@0.5.0 test --adapter dojo/langchain-adapter.mjs`.
 For your model-driven agent, supply these wrapped tools to its decision loop and
 convert its final output into the structured completion. Do not retain the
 agent's original real-service tools alongside their simulated replacements.
@@ -639,7 +640,7 @@ To persist it, create an upload token in project settings and set
 `TRACEDOJO_UPLOAD_TOKEN` in your terminal environment. Then:
 
 ```sh
-npx --no-install tracedojo upload .tracedojo/first-report.json --url https://tracedojo.com --project YOUR_PROJECT_UUID
+npx tracedojo@0.5.0 upload .tracedojo/first-report.json --url https://tracedojo.com --project YOUR_PROJECT_UUID
 ```
 
 The CLI prints a link to the project. Upload retries preserve local evidence and
@@ -663,7 +664,7 @@ redacted with the same patterns as reports.
 ### Replay a trace in one step
 
 ```sh
-npx --no-install tracedojo replay trace.json --out replay-report.json
+npx tracedojo@0.5.0 replay trace.json --out replay-report.json
 ```
 
 `replay` imports the trace, writes a playback scaffold to a temporary directory,
@@ -682,8 +683,8 @@ application correctness. No model or service is contacted.
 ### Turn a trace into a test
 
 ```sh
-npx --no-install tracedojo import trace.json --out imported-dojo
-npx --no-install tracedojo test --config imported-dojo/workflow.json --adapter imported-dojo/adapter.mjs
+npx tracedojo@0.5.0 import trace.json --out imported-dojo
+npx tracedojo@0.5.0 test --config imported-dojo/workflow.json --adapter imported-dojo/adapter.mjs
 ```
 
 The CLI writes `adapter.mjs`, `workflow.json`, redacted `trace.json`, and a README
@@ -705,8 +706,8 @@ JSON-only output from the CLI, use `import trace.json --draft-only --out
 trace-draft.json`. `import-langsmith` remains as `import --format langsmith`.
 Direct LangSmith or OpenTelemetry collector synchronization is not implemented.
 
-For complete stateful examples, run `npx --no-install tracedojo templates`, then
-`npx --no-install tracedojo init --template refunds --out dojo`. Ten worlds cover calendar,
+For complete stateful examples, run `npx tracedojo@0.5.0 templates`, then
+`npx tracedojo@0.5.0 init --template refunds --out dojo`. Ten worlds cover calendar,
 payments, refunds, CRM, email, files, SQL, inventory, subscriptions, and webhooks.
 Each includes five faults and instructions to reproduce a retry bug. These are
 small fixture simulations, not full implementations of external services.
@@ -715,7 +716,7 @@ For real service behavior, 15 stateful simulations follow each service's respons
 shapes, error codes, and idempotency rules: Stripe, Slack, GitHub, Gmail, Google
 Calendar, Postgres, Shopify, Zendesk, Jira, HubSpot, Datadog, PagerDuty, Sentry,
 Salesforce, and Twilio. Start one with
-`npx --no-install tracedojo init --template stripe --out dojo`, or load it in code
+`npx tracedojo@0.5.0 init --template stripe --out dojo`, or load it in code
 with `loadSimulation('stripe')` from `@tracedojo/sdk/simulations`. Each ships a fixed
 and a broken scripted agent, so you can see the failure before connecting your own. If your
 agent uses two services, see [Test an agent that uses two services](#test-an-agent-that-uses-two-services).
@@ -728,7 +729,7 @@ those services really return, as `service_error` scenarios added after the eight
 standard ones.
 
 ```sh
-npx --no-install tracedojo init --template stripe --fault-pack --out dojo
+npx tracedojo@0.5.0 init --template stripe --fault-pack --out dojo
 ```
 
 | Pack | Scenarios |
@@ -757,8 +758,8 @@ in Stripe and then posts in Slack. Join two simulations with `+`:
 
 ```sh
 npm install --save-dev --save-exact @tracedojo/sdk@0.6.0
-npx --no-install tracedojo init --template stripe+slack --out dojo
-npx --no-install tracedojo test --out .tracedojo/first-report.json
+npx tracedojo@0.5.0 init --template stripe+slack --out dojo
+npx tracedojo@0.5.0 test --out .tracedojo/first-report.json
 ```
 
 Run `npm init -y` first if the folder has no `package.json`.
@@ -780,9 +781,9 @@ exits 3, and the output names the call that never happened.
 
 ## Async tools and virtual time
 
-Generate a complete example with `npx --no-install tracedojo init --virtual-time`.
+Generate a complete example with `npx tracedojo@0.5.0 init --virtual-time`.
 It wraps the reference tools with a 25 ms simulated delay and retries with a
-1000 ms backoff. Run `npx --no-install tracedojo test` as usual. The lost-confirmation
+1000 ms backoff. Run `npx tracedojo@0.5.0 test` as usual. The lost-confirmation
 scenario takes 1050 simulated milliseconds: two tool attempts plus one backoff.
 No real service or model is contacted. This option also works with `--template`.
 
@@ -822,7 +823,7 @@ Save a full batch from the base commit and another from the candidate, using the
 same workflow and trial count. Compare them with:
 
 ```sh
-npx --no-install tracedojo compare --base main-report.json --candidate pr-report.json --out comparison.json --summary comparison.md
+npx tracedojo@0.5.0 compare --base main-report.json --candidate pr-report.json --out comparison.json --summary comparison.md
 ```
 
 Exit 0 means no new failures in the matched observations, even if known failures
