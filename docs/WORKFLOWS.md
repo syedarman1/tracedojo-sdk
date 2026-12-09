@@ -791,6 +791,52 @@ repository policy may still restrict bot writes. Missing or invalid comparison
 data produces an incomplete comment. The comment supplements the check, not a
 security attestation of untrusted PR code.
 
+## Use with Claude Code or Cursor
+
+`tracedojo mcp` is a stdio MCP server for coding agents. Run it from the
+repository that holds your suite. It reads `dojo/workflow.json` and
+`dojo/adapter.mjs` unless you pass `--config` and `--adapter`, and saves
+reports under `.tracedojo/mcp/` unless you pass `--out-dir`.
+
+Claude Code:
+
+```sh
+claude mcp add tracedojo -- npx tracedojo mcp
+```
+
+Cursor, in `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "tracedojo": { "command": "npx", "args": ["tracedojo", "mcp"] }
+  }
+}
+```
+
+| Tool | What it does |
+| --- | --- |
+| `list_scenarios` | The task and each configured fault scenario. |
+| `run_tests` | Runs the control and the chosen scenarios (`scenarios`, `trials` 1 to 20) in a fresh process, so edited agent code is reloaded. Saves a new report and returns its path and summary. |
+| `explain_failure` | For each run that did not pass: the fault, the failed checks, what the agent saw, and what its tools changed. |
+| `compare` | Compares a base report with a candidate: better or same, worse, or incomplete. |
+
+Paths passed to the tools must stay inside the repository. No tool edits
+scenarios or checks.
+
+Install the `prove-the-fix` skill so Claude Code follows the reproduce, fix,
+rerun, and compare loop:
+
+```sh
+npx tracedojo skill
+```
+
+It writes `.claude/skills/prove-the-fix/SKILL.md` and never replaces an
+existing file. Use `--out` for another folder.
+
+To run only some scenarios from the command line, pass
+`--scenarios lost-confirmation,request-timeout` to `tracedojo test`.
+
 ## Troubleshooting
 
 ### Setup and output files

@@ -56,6 +56,7 @@ const help = `TraceDojo — test your agent against controlled tool failures
   tracedojo compare --base main-report.json --candidate pr-report.json --out comparison.json --summary comparison.md
   tracedojo import-langsmith trace.json --out imported-dojo
   tracedojo mcp                                         # tools for Claude Code or Cursor
+  tracedojo skill                                       # install the prove-the-fix skill
   tracedojo import-langsmith trace.json --draft-only --out trace-draft.json
   tracedojo upload dojo-report.json --url https://tracedojo.com --project PROJECT_UUID
 
@@ -216,6 +217,37 @@ async function main() {
         process.removeListener("SIGTERM", cancel);
       }
     }
+    return;
+  }
+  if (command === "skill") {
+    if (
+      positionals.length !== 1 ||
+      Object.keys(values).some((key) => key !== "out")
+    )
+      throw new Error("Use: tracedojo skill [--out .claude/skills/prove-the-fix]");
+    const destination = resolve(
+      values.out ?? ".claude/skills/prove-the-fix",
+      "SKILL.md",
+    );
+    const text = await readFile(
+      new URL("../skills/prove-the-fix/SKILL.md", import.meta.url),
+      "utf8",
+    );
+    await mkdir(dirname(destination), { recursive: true });
+    const file = await open(destination, "wx", 0o644).catch((error) => {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      throw new Error(
+        `${relative(process.cwd(), destination)} already exists. Delete it or pass --out.`,
+      );
+    });
+    try {
+      await file.writeFile(text);
+    } finally {
+      await file.close();
+    }
+    console.log(
+      `Saved the prove-the-fix skill to ${relative(process.cwd(), destination)}.`,
+    );
     return;
   }
   if (command === "mcp") {

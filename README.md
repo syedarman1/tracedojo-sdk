@@ -122,6 +122,19 @@ comment. No model credentials required for scripted agents. A standalone
 [GitHub Action](https://github.com/marketplace/actions/tracedojo-agent-test) is
 also available.
 
+## Use with Claude Code or Cursor
+
+```sh
+claude mcp add tracedojo -- npx tracedojo mcp
+npx tracedojo skill
+```
+
+`tracedojo mcp` gives a coding agent four tools for the suite in the current
+repository: `list_scenarios`, `run_tests`, `explain_failure`, and `compare`.
+The `prove-the-fix` skill has it reproduce a failure, fix the code, rerun the
+same scenario, and put the before and after comparison in the pull request.
+See the [setup guide](docs/WORKFLOWS.md#use-with-claude-code-or-cursor).
+
 ## Start from a production trace
 
 ```sh
