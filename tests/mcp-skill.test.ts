@@ -45,3 +45,14 @@ test('package ships the skill without rebuilding dist', async () => {
   assert.ok(files.includes('skills/prove-the-fix/SKILL.md'));
   assert.equal((await stat(cli)).mtimeMs, built);
 });
+
+test('--version prints the SDK version', async () => {
+  const { version } = JSON.parse(
+    await readFile(resolve('packages/sdk/package.json'), 'utf8'),
+  );
+  for (const flag of ['--version', '-v']) {
+    const result = spawnSync(process.execPath, [cli, flag], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), `@tracedojo/sdk ${version}`);
+  }
+});

@@ -33,6 +33,7 @@ import { createTraceStarter } from "./langsmith-starter.js";
 import { writeFaultMatrix, testFaultMatrix } from "./matrix-cli.js";
 import type { MatrixOptions } from "./matrix.js";
 import { serveMcp } from "./mcp/server.js";
+import { sdkVersion } from "./version.js";
 import { connectStdio, DEFAULT_PROXY_PORT, runProxy } from "./proxy/run.js";
 import {
   compareWorkflowBatches,
@@ -167,6 +168,7 @@ async function main() {
       out: { type: "string" },
       trials: { type: "string" },
       help: { type: "boolean", short: "h" },
+      version: { type: "boolean", short: "v" },
       url: { type: "string" },
       project: { type: "string" },
       ci: { type: "boolean" },
@@ -195,6 +197,10 @@ async function main() {
       throw new Error("import-langsmith reads LangSmith only. Use import --format.");
     command = "import";
     values.format = "langsmith";
+  }
+  if (values.version && !command) {
+    console.log(`@tracedojo/sdk ${sdkVersion}`);
+    return;
   }
   if (!command || values.help) {
     console.log(help);
