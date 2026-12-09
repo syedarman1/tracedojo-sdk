@@ -170,6 +170,24 @@ trigger the fault. An untriggered scenario is inconclusive. `repeat` can model
 several stale responses before recovery. This models a pinned snapshot, not a
 distributed database or arbitrary replica lag.
 
+### Test a service's own errors
+
+`service_error` returns an error the real service sends, instead of a generic
+timeout. It needs `tool` and `error: { code, message, retryable }` (`retryable`
+defaults to false). With `applied: false`, the default, the call never reaches
+the tool, like `unavailable`. With `applied: true` the call runs and commits, the
+original result stays evaluator-only, and the agent gets the error, like
+`timeout_after`: use it for errors such as an HTTP 500 that can follow a write
+that landed. `occurrence` and `repeat` work as for other faults.
+
+```json
+{ "type": "service_error", "tool": "pg_insert", "applied": true,
+  "error": { "code": "08006", "message": "server closed the connection unexpectedly", "retryable": true } }
+```
+
+The shipped fault packs are ready-made `service_error` scenarios for four
+simulations; see [Fault packs](#fault-packs).
+
 ## Use a real model
 
 Replace the starter's scripted decision loop with your model-backed agent inside
@@ -281,6 +299,7 @@ to real MCP `tools/call` requests:
 | `permission_revoked` | `PERMISSION_DENIED` for this and every later call to the tool | Nothing after revocation |
 | `duplicate_delivery` | The first response | The call twice, sequentially |
 | `stale_read` | The first successful result for the same arguments | The call |
+| `service_error` | An `isError` result with `code: message` | Nothing, or the call with `applied: true` |
 
 Tool kinds come from `tools`, then the server's `readOnlyHint` annotation, else
 write. Permission revocation and duplicate delivery need a declared write tool;
@@ -660,15 +679,44 @@ payments, refunds, CRM, email, files, SQL, inventory, subscriptions, and webhook
 Each includes five faults and instructions to reproduce a retry bug. These are
 small fixture simulations, not full implementations of external services.
 
-For real service behavior, 14 stateful simulations follow each service's response
+For real service behavior, 15 stateful simulations follow each service's response
 shapes, error codes, and idempotency rules: Stripe, Slack, GitHub, Gmail, Google
 Calendar, Postgres, Shopify, Zendesk, Jira, HubSpot, Datadog, PagerDuty, Sentry,
-and Salesforce. Start one with
+Salesforce, and Twilio. Start one with
 `npx --no-install tracedojo init --template stripe --out dojo`, or load it in code
 with `loadSimulation('stripe')` from `@tracedojo/sdk/simulations`. Each ships a fixed
 and a broken scripted agent, so you can see the failure before connecting your own. If your
 agent uses two services, see [Test an agent that uses two services](#test-an-agent-that-uses-two-services).
 See [the simulation catalog](https://github.com/syedarman1/tracedojo-sdk/blob/main/docs/SIMULATIONS.md) for the list and spec format.
+
+### Fault packs
+
+Stripe, Google Calendar, Twilio, and Postgres also ship a fault pack: the errors
+those services really return, as `service_error` scenarios added after the eight
+standard ones.
+
+```sh
+npx --no-install tracedojo init --template stripe --fault-pack --out dojo
+```
+
+| Pack | Scenarios |
+| --- | --- |
+| `stripe` | 429 `rate_limit`, 429 `lock_timeout`, 500 `api_error` after the refund lands, 401 `api_key_expired` |
+| `google-calendar` | 403 `rateLimitExceeded`, 500 `backendError` after the insert lands, 401 `authError`, 403 `quotaExceeded` |
+| `twilio` | 20429 Too Many Requests, 20500 after the SMS is queued, 20003 credentials rejected |
+| `postgres` | `40001` serialization failure, `40P01` deadlock, `53300` too many connections, `08006` connection lost after commit, `25006` read-only after failover |
+
+Retryable errors expect the task done exactly once. Errors after a commit are the
+ones a blind retry turns into a double refund, a second SMS, or a 409/23505 that
+the agent misreports as failure; the broken reference agents fail exactly those.
+Non-retryable errors (expired keys, quota, a read-only failover) expect nothing to
+change and the agent to report that it is blocked.
+
+In code, `loadSimulation('stripe').workflow({ faultPack: true })` returns the same
+workflow, and `withFaultPack(workflow, 'stripe')` adds a pack to a workflow of your
+own that uses the same tool names. `loadFaultPack(pack)` validates a pack you write
+in the `fault-pack/1` format. Each pack entry names its documentation source and
+whether its exact code and message were confirmed there.
 
 ### Test an agent that uses two services
 
@@ -688,7 +736,7 @@ each service's main write (`stripe_create_refund` and `slack_chat_postMessage`),
 any agent doing that job reaches them. Checks come from each service: record counts
 and records that must stay untouched, plus a completion check. Add checks for the
 exact records your agent should write. Reports, `compare`, uploads, and CI work as
-with any other workflow. Any two of the 14 simulations combine the same way, such as
+with any other workflow. Any two of the 15 simulations combine the same way, such as
 `github+jira`.
 
 The scripted reference agent runs the Stripe sample agent and then the Slack one.

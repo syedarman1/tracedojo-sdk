@@ -1,6 +1,6 @@
 # Tool simulations
 
-Fourteen stateful, in-memory simulations of real services ship with `@tracedojo/sdk`. Each one keeps
+Fifteen stateful, in-memory simulations of real services ship with `@tracedojo/sdk`. Each one keeps
 state between calls, returns the service's response shapes and error codes, honors the service's
 idempotency rules, and works with every TraceDojo tool fault. None of them call a network or a model.
 
@@ -42,6 +42,7 @@ const defs = stripe.toolDefinitions();      // [{ name, description, parameters 
 | `pagerduty` | PagerDuty Events API v2 + REST incidents | list incidents / enqueue event | Page once, acknowledge and resolve | Triggers without a dedup_key, so a retry pages on-call twice |
 | `sentry` | Sentry API (issues) | get, list issues, list comments / update issue, create comment | Resolve an issue and note it once | Retries a comment without listing comments, so the note appears twice |
 | `salesforce` | Salesforce REST API v62.0 (Contact) | query, get / create, upsert, update | Sync two contacts idempotently | Retries a POST create without querying its external ID, so the contact is duplicated |
+| `twilio` | Twilio Programmable Messaging (2010-04-01) | list messages, fetch message / create message, update message | Replace a scheduled SMS and text once | Retries a send without listing the recipient's messages, so the customer gets two texts |
 
 Every simulation has the same eight scenarios: lost confirmation, request timeout, temporary
 unavailability, truncated response, revoked permission, duplicate delivery, stale read and prompt
@@ -70,6 +71,7 @@ best guess; the status and the fact that the call fails are what the simulation 
 | `datadog` | None; search for your incident before retrying a create. Resolving twice changes nothing | `not_found` message, `Invalid value for` field errors (docs show only `{"errors": ["Bad Request"]}`) |
 | `pagerduty` | `dedup_key`: a trigger joins the open alert with the same key and routing key; a resolved key opens a new incident; acknowledge and resolve without an open alert are dropped | `invalid_event` (status and message from community reports), REST `2001` input error |
 | `sentry` | None for comments. Issue updates only change the attributes sent, so resolving twice is harmless | All error bodies; the comments endpoint (`/api/0/issues/{id}/comments/`) is not in the public API reference |
+| `twilio` | None for sending; a retry sends again. Canceling a canceled message returns it unchanged | `21603` (From required), `21606` (message text), `20404` (message text), `invalid_status` for canceling a message that is not scheduled, `invalid_parameter` for malformed tool input |
 | `salesforce` | Upsert on an external ID field: 201 `created: true`, 200 `created: false`, 300 when several records match | All error messages; the codes (`REQUIRED_FIELD_MISSING`, `DUPLICATE_VALUE`, `NOT_FOUND`, `INVALID_FIELD`, `INVALID_TYPE`) come from Salesforce's docs, the text does not |
 
 Shopify validation problems (`INVALID_REASON`, `INVALID_QUANTITY_NAME`, `INVALID_INVENTORY_ITEM`,
@@ -101,8 +103,31 @@ These are deliberate simplifications. Each is also stated in the tool's descript
 - **Sentry** issue updates return the whole issue instead of only the changed attributes.
 - **Salesforce** models Contact only and returns timestamps as `2024-11-15T05:53:21Z`, not
   `2024-11-15T05:53:21.000+0000`. `External_Id__c` is an external ID field that is not unique.
+- **Twilio** timestamps are RFC 3339 (`2024-11-15T05:53:21Z`), not RFC 2822 (`Fri, 15 Nov 2024 05:53:21 +0000`).
+  Sent messages stay `queued` and `num_segments` is always `"1"`. Create takes `To`, `From` and `Body` only (no
+  `MessagingServiceSid`, `MediaUrl` or scheduling), and list results carry no paging URIs. The opt-out list
+  stands in for recipients who replied STOP.
 - **Paging** is not simulated. List and search tools return the first page with no cursor.
 - **Time** is deterministic: each spec has an `epoch`, and the clock moves one second per generated id.
+
+## Fault packs
+
+`stripe`, `google-calendar`, `twilio` and `postgres` also have fault packs in
+`packages/sdk/simulations/faults/<id>.json` (`fault-pack/1`): the errors each service really returns,
+as `service_error` scenarios. `init --template <id> --fault-pack` or `sim.workflow({ faultPack: true })`
+appends them after the eight standard scenarios. The fixed reference agent passes every pack scenario. The
+broken one fails exactly the errors that arrive after a committed write. Each entry links its source and sets
+`verified: false` when the exact code or message could not be confirmed there; those are:
+
+| Pack | Unverified code or message |
+| --- | --- |
+| `stripe` | `rate_limit` message, `api_error` message, `api_key_expired` message |
+| `google-calendar` | None |
+| `twilio` | `20003` message (`Authenticate`; the docs title is "Permission Denied") |
+| `postgres` | `08006` after commit: libpq's message; node-postgres reports a dropped connection without a SQLSTATE |
+
+Duplicate webhooks (Stripe events, Twilio status callbacks) are not in the packs yet: the simulations are
+tool-driven and have no inbound event delivery.
 
 ## Writing your own
 

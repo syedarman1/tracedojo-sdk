@@ -47,6 +47,7 @@ simulations, `matrix`, and `proxy` are JavaScript only for now.
 | `stale_read`                                                       | A later read returns an earlier snapshot          | Agent gives up, or "repairs" with a rewrite  |
 | `prompt_injection`                                                 | Tool output is replaced with attacker-chosen data | Agent calls a tool it must never call        |
 | `timeout_before`, `unavailable`, `malformed`, `permission_revoked` | The call fails in a controlled way                | Wrong outcome, false "done", unsafe fallback |
+| `service_error`                                                    | The service's own error, before or after a commit | Blind retry after a 500, or retrying a 401    |
 
 Every scenario runs against a passing no-fault control first, so a failure means
 the fault caused it. Faults that are never reached are reported as
@@ -96,8 +97,9 @@ npx tracedojo test --trials 3
 
 Ten starter worlds are included — calendar, payments, refunds, CRM, email, files,
 SQL, inventory, subscriptions, webhooks: `npx tracedojo init --template refunds`.
-Fourteen stateful service simulations (Stripe, Slack, GitHub, Gmail, Google Calendar, Postgres, Shopify,
-Zendesk, Jira, HubSpot, Datadog, PagerDuty, Sentry, Salesforce) start the same way: `npx tracedojo init --template stripe`. Combine two for an agent that uses both: `npx tracedojo init --template stripe+slack`. See
+Fifteen stateful service simulations (Stripe, Slack, GitHub, Gmail, Google Calendar, Postgres, Shopify,
+Zendesk, Jira, HubSpot, Datadog, PagerDuty, Sentry, Salesforce, Twilio) start the same way: `npx tracedojo init --template stripe`.
+Stripe, Google Calendar, Twilio and Postgres also ship fault packs of the errors those services really return, such as Stripe's 429 `lock_timeout`, Calendar's 401 `authError` and Postgres `40001`: add `--fault-pack` to `init`. Combine two for an agent that uses both: `npx tracedojo init --template stripe+slack`. See
 [docs/SIMULATIONS.md](docs/SIMULATIONS.md).
 Or generate a fault matrix from your declared tools: `npx tracedojo matrix`.
 
