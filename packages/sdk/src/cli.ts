@@ -261,14 +261,24 @@ async function main() {
         "Use: tracedojo mcp [--config dojo/workflow.json] [--adapter dojo/adapter.mjs] [--out-dir .tracedojo/mcp]",
       );
     // stdout carries the MCP protocol only; nothing else may print here.
-    await serveMcp({
-      cwd: process.cwd(),
-      config: values.config ?? "dojo/workflow.json",
-      adapter: values.adapter ?? "dojo/adapter.mjs",
-      outDir: values["out-dir"] ?? ".tracedojo/mcp",
-      cliPath: fileURLToPath(import.meta.url),
-    });
-    return;
+    const stop = new AbortController();
+    const shutdown = () => stop.abort();
+    process.once("SIGINT", shutdown);
+    process.once("SIGTERM", shutdown);
+    await serveMcp(
+      {
+        cwd: process.cwd(),
+        config: values.config ?? "dojo/workflow.json",
+        adapter: values.adapter ?? "dojo/adapter.mjs",
+        outDir: values["out-dir"] ?? ".tracedojo/mcp",
+        cliPath: fileURLToPath(import.meta.url),
+      },
+      process.stdin,
+      process.stdout,
+      stop.signal,
+    );
+    // stdin may still hold the event loop open after a signal.
+    process.exit(process.exitCode ?? 0);
   }
   if (command === "proxy" && positionals[1] === "connect") {
     if (

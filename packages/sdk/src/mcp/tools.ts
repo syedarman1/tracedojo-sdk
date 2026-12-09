@@ -192,18 +192,33 @@ async function runTests(
       const child = spawn(process.execPath, cliArgs, {
         cwd: options.cwd,
         stdio: ['ignore', 'ignore', 'pipe'],
-        ...(signal ? { signal } : {}),
       });
       let err = '';
+      let force: NodeJS.Timeout | undefined;
+      // SIGTERM lets the run save a cancelled report; a run stuck in
+      // customer code gets SIGKILL after five seconds.
+      const stop = () => {
+        child.kill('SIGTERM');
+        force = setTimeout(() => child.kill('SIGKILL'), 5000);
+      };
+      if (signal?.aborted) stop();
+      else signal?.addEventListener('abort', stop, { once: true });
       child.stderr.setEncoding('utf8');
       child.stderr.on('data', (chunk: string) => {
         err = (err + chunk).slice(-2000);
       });
       child.once('error', fail);
-      child.once('close', (exit) => done({ code: exit, stderr: err }));
+      child.once('close', (exit) => {
+        clearTimeout(force);
+        signal?.removeEventListener('abort', stop);
+        done({ code: exit, stderr: err });
+      });
     },
   );
-  if (code !== 0 && code !== 1)
+  if (signal?.aborted) return { isError: true, text: 'The test run was cancelled.' };
+  // 0 passed, 1 failed, 3 incomplete (failed control or inconclusive
+  // trials): all three saved a report the agent can explain or compare.
+  if (code !== 0 && code !== 1 && code !== 3)
     return {
       isError: true,
       text: stderr.trim() || `The test run stopped (exit ${code ?? 'signal'}).`,
@@ -211,7 +226,7 @@ async function runTests(
   const text = await readFile(insideCwd(options.cwd, summary), 'utf8');
   return {
     isError: false,
-    text: `Result: ${code === 0 ? 'passed' : 'failed'}\nReport: ${out}\n\n${text}`,
+    text: `Result: ${code === 0 ? 'passed' : code === 1 ? 'failed' : 'incomplete'}\nReport: ${out}\n\n${text}`,
   };
 }
 

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -40,11 +41,16 @@ async function server() {
       child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
     });
   const close = async () => {
-    child.stdin.end();
-    await new Promise((done) => child.once('close', done));
+    if (child.exitCode === null && child.signalCode === null) {
+      const closed = new Promise((done) => child.once('close', done));
+      child.stdin.end();
+      await closed;
+    }
     await rm(cwd, { recursive: true, force: true });
   };
-  return { cwd, lines, request, close };
+  const notify = (method: string, params: unknown = {}) =>
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
+  return { cwd, child, lines, request, notify, close };
 }
 
 test('initializes and lists four tools', async () => {
@@ -117,6 +123,66 @@ test('unknown method returns -32601 and unknown tool -32602', async () => {
     const call = await s.request('tools/call', { name: 'nope', arguments: {} });
     assert.equal((call.error as any).code, -32602);
     assert.deepEqual((await s.request('ping')).result, {});
+  } finally {
+    await s.close();
+  }
+});
+
+/** Makes the adapter record its process id, then hang while loading. */
+async function hangAdapter(cwd: string) {
+  const path = join(cwd, 'dojo/adapter.mjs');
+  await writeFile(
+    path,
+    `import { writeFileSync } from 'node:fs';\nwriteFileSync('child.pid', String(process.pid));\nawait new Promise((r) => setTimeout(r, 60000));\n${await readFile(path, 'utf8')}`,
+  );
+}
+
+async function childPid(cwd: string) {
+  for (let i = 0; i < 100; i++) {
+    const text = await readFile(join(cwd, 'child.pid'), 'utf8').catch(() => '');
+    if (text) return Number(text);
+    await sleep(100);
+  }
+  throw new Error('the test run never started');
+}
+
+async function gone(pid: number) {
+  for (let i = 0; i < 100; i++) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return true;
+    }
+    await sleep(100);
+  }
+  return false;
+}
+
+test('a cancelled call gets no reply and its run stops', async () => {
+  const s = await server();
+  try {
+    await hangAdapter(s.cwd);
+    void s.request('tools/call', { name: 'run_tests', arguments: {} });
+    const pid = await childPid(s.cwd);
+    s.notify('notifications/cancelled', { requestId: 1, reason: 'test' });
+    assert.ok(await gone(pid), 'test run still alive after cancel');
+    await s.request('ping');
+    assert.ok(s.lines.every((line) => JSON.parse(line).id !== 1));
+  } finally {
+    await s.close();
+  }
+});
+
+test('stopping the server stops its test run', async () => {
+  const s = await server();
+  try {
+    await hangAdapter(s.cwd);
+    void s.request('tools/call', { name: 'run_tests', arguments: {} });
+    const pid = await childPid(s.cwd);
+    const exited = new Promise((done) => s.child.once('close', done));
+    s.child.kill('SIGTERM');
+    await exited;
+    assert.ok(await gone(pid), 'test run outlived the server');
   } finally {
     await s.close();
   }

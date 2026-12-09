@@ -30,16 +30,19 @@ const params = (message: Message): Record<string, Json> => {
 
 /**
  * Serves TraceDojo's tools to a coding agent over MCP stdio. Resolves when
- * the client closes the input; in-flight test runs are cancelled.
+ * the client closes the input or `stop` aborts, after in-flight test runs
+ * have been cancelled and have exited.
  */
 export function serveMcp(
   options: McpOptions,
   input: Readable = process.stdin,
   output: Writable = process.stdout,
+  stop?: AbortSignal,
 ): Promise<void> {
   return new Promise((done) => {
     const channel = new LineChannel(input, output);
     const running = new Map<Json, AbortController>();
+    const pending = new Set<Promise<unknown>>();
     const reply = (id: Json, result: Json) =>
       channel.send({ jsonrpc: '2.0', id, result });
     const fail = (id: Json, code: number, message: string) =>
@@ -47,8 +50,10 @@ export function serveMcp(
 
     channel.onClose = () => {
       for (const controller of running.values()) controller.abort();
-      done();
+      void Promise.allSettled(pending).then(() => done());
     };
+    if (stop?.aborted) channel.close();
+    else stop?.addEventListener('abort', () => channel.close(), { once: true });
     channel.onMessage = (message) => {
       const id = message.id;
       const method = message.method;
@@ -86,14 +91,20 @@ export function serveMcp(
           }
           const controller = new AbortController();
           running.set(id!, controller);
-          void callTool(name, args ?? {}, options, controller.signal)
-            .then((result) =>
+          const call = callTool(name, args ?? {}, options, controller.signal)
+            .then((result) => {
+              // A cancelled request gets no response (MCP cancellation).
+              if (controller.signal.aborted) return;
               reply(id!, {
                 content: [{ type: 'text', text: result.text }],
                 isError: result.isError,
-              }),
-            )
-            .finally(() => running.delete(id!));
+              });
+            })
+            .finally(() => {
+              running.delete(id!);
+              pending.delete(call);
+            });
+          pending.add(call);
           return;
         }
         default:

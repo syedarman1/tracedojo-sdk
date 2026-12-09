@@ -24,6 +24,9 @@ the same scenario before and after. A fix is not done until `compare` says so.
 6. Call `compare` with the base and candidate.
 7. Call it fixed only when `compare` says `better or same` and the candidate
    shows `Result: passed`. Otherwise go back to step 3.
+   `Result: incomplete` is not a pass. It means the no-fault control failed
+   (the agent's normal path is broken) or a trial never reached the fault.
+   Call `explain_failure` on that report before changing anything else.
 8. Run every scenario once with `run_tests` and no `scenarios`, so the fix did
    not break another failure case.
 9. Paste the `compare` result into the pull request description, with both

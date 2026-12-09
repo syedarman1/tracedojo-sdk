@@ -101,6 +101,26 @@ test('run_tests reloads an edited adapter', async () => {
   }
 });
 
+test('run_tests returns the report when the run is incomplete', async () => {
+  const options = await starter();
+  try {
+    // Every reserve_slot call is rejected, so the no-fault control fails.
+    const path = join(options.cwd, 'dojo/adapter.mjs');
+    const source = await readFile(path, 'utf8');
+    assert.ok(source.includes('        !operationKey\n'));
+    await writeFile(path, source.replace('        !operationKey\n', '        true\n'));
+    const result = await callTool('run_tests', {}, options);
+    assert.equal(result.isError, false, result.text);
+    assert.match(result.text, /^Result: incomplete$/m);
+    const report = reportPath(result.text);
+    const explained = await callTool('explain_failure', { report }, options);
+    assert.equal(explained.isError, false);
+    assert.match(explained.text, /### baseline, trial 1: failed/);
+  } finally {
+    await rm(options.cwd, { recursive: true, force: true });
+  }
+});
+
 test('unknown scenario id is refused before running', async () => {
   const options = await starter();
   try {
