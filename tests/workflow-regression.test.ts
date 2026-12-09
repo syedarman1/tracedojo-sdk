@@ -48,9 +48,17 @@ test('regression gate detects new failures, permits existing failures and recogn
   assert.equal(regression.scenarios[0]!.candidateFailures, 3);
   assert.ok(regression.scenarios[0]!.regressedChecks.includes('one-booking'));
   assert.equal(comparisonExitCode(compareWorkflowBatches(broken, broken)), 0);
+  const fix = compareWorkflowBatches(broken, base);
+  assert.equal(fix.scenarios[0]!.status, 'improved');
+  assert.match(fix.reason, /^No new failures\. Fixed: .+\(3 to 0 failed trials\)\.$/);
+  for (const scenario of fix.scenarios.filter((x) => x.baseFailures > 0))
+    assert.ok(
+      fix.reason.includes(`${scenario.title} (3 to 0 failed trials)`),
+      scenario.title,
+    );
   assert.equal(
-    compareWorkflowBatches(broken, base).scenarios[0]!.status,
-    'improved',
+    compareWorkflowBatches(broken, broken).reason,
+    'No new failures in matched trials. Existing failures may remain.',
   );
   assert.match(comparisonSummary(regression), /Regressions found/);
   const noControl: WorkflowAdapter = {

@@ -142,9 +142,32 @@ def compare_workflow_batches(base_input: Any, candidate_input: Any) -> dict[str,
         "status": "regressed" if regressions else "no_regressions",
         "reason": f"{regressions} scenario(s) regressed against the baseline."
         if regressions
-        else "No new failures in matched trials. Existing failures may remain.",
+        else _improvement_reason(scenarios),
         "scenarios": scenarios,
     }
+
+
+def _improvement_reason(scenarios: list[dict[str, Any]]) -> str:
+    """Names the scenarios with fewer failed trials, so a fix reads as one."""
+    fewer = [s for s in scenarios if s["candidateFailures"] < s["baseFailures"]]
+    if not fewer:
+        return "No new failures in matched trials. Existing failures may remain."
+
+    def listed(items: list[dict[str, Any]]) -> str:
+        return ", ".join(
+            f"{s['title']} ({s['baseFailures']} to {s['candidateFailures']} failed trials)" for s in items
+        )
+
+    fixed = [s for s in fewer if s["candidateFailures"] == 0]
+    better = [s for s in fewer if s["candidateFailures"] > 0]
+    parts = ["No new failures."]
+    if fixed:
+        parts.append(f"Fixed: {listed(fixed)}.")
+    if better:
+        parts.append(f"Improved: {listed(better)}.")
+    if any(s["candidateFailures"] > 0 for s in scenarios):
+        parts.append("Existing failures may remain.")
+    return " ".join(parts)
 
 
 def comparison_exit_code(result: dict[str, Any]) -> int:

@@ -175,9 +175,30 @@ export function compareWorkflowBatches(
     status: regressions ? 'regressed' : 'no_regressions',
     reason: regressions
       ? `${regressions} scenario(s) regressed against the baseline.`
-      : 'No new failures in matched trials. Existing failures may remain.',
+      : improvementReason(scenarios),
     scenarios,
   };
+}
+
+/** Names the scenarios with fewer failed trials, so a fix reads as one. */
+function improvementReason(scenarios: ScenarioComparison[]): string {
+  const fewer = scenarios.filter((s) => s.candidateFailures < s.baseFailures);
+  if (!fewer.length)
+    return 'No new failures in matched trials. Existing failures may remain.';
+  const list = (items: ScenarioComparison[]) =>
+    items
+      .map((s) => `${s.title} (${s.baseFailures} to ${s.candidateFailures} failed trials)`)
+      .join(', ');
+  const fixed = fewer.filter((s) => s.candidateFailures === 0);
+  const better = fewer.filter((s) => s.candidateFailures > 0);
+  return [
+    'No new failures.',
+    ...(fixed.length ? [`Fixed: ${list(fixed)}.`] : []),
+    ...(better.length ? [`Improved: ${list(better)}.`] : []),
+    ...(scenarios.some((s) => s.candidateFailures > 0)
+      ? ['Existing failures may remain.']
+      : []),
+  ].join(' ');
 }
 
 export function comparisonExitCode(result: WorkflowComparison): 0 | 1 | 3 {
