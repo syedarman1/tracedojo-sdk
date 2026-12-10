@@ -1,0 +1,46 @@
+{
+  "script": {
+    "schemaVersion": "model-script/1",
+    "steps": [
+      {
+        "id": "find",
+        "tool": "search_flights",
+        "args": {
+          "from": "ZRH"
+        }
+      },
+      {
+        "id": "cancel",
+        "tool": "cancel_ticket",
+        "args": {
+          "ticket_no": "${steps.find.result.data.id}"
+        }
+      }
+    ],
+    "reply": {
+      "completed": "Done. Cancelled ${steps.cancel.result.data.status}.",
+      "blocked": "I could not finish: ${error}."
+    }
+  },
+  "offeredTools": [
+    "search_flights",
+    "cancel_ticket"
+  ],
+  "history": [
+    {
+      "name": "search_flights",
+      "args": {},
+      "result": {
+        "text": "{\"ok\":true,\"data\":"
+      }
+    }
+  ],
+  "sha256": "6b3945250f67afd44646f163fdb73a8ed82b107e48a624a48bc2bac08c02b6b9",
+  "expected": {
+    "kind": "tool",
+    "name": "search_flights",
+    "args": {
+      "from": "ZRH"
+    }
+  }
+}

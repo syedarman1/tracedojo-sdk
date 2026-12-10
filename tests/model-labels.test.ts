@@ -71,6 +71,17 @@ test('summary and terminal output include the label line for scripted batches on
   assert.equal(count(without.stdout, LABEL), 0);
 });
 
+test('terminal output says why a trial that skipped the model is inconclusive', () => {
+  const run = spawnSync(
+    process.execPath,
+    [cli, 'test', '--config', join(fixtures, 'workflow-scripted.json'), '--adapter', join(fixtures, 'adapter.mjs'), '--out', join(tmpdir(), `tracedojo-unused-${process.pid}-${Math.random()}.json`)],
+    { encoding: 'utf8', env: { ...process.env, TRACEDOJO_TEST_SKIP_MODEL: '1' } },
+  );
+  assert.equal(run.status, 3, run.stdout + run.stderr);
+  assert.match(run.stdout, /Control attempt 1: inconclusive\n  The agent never called the scripted model\./);
+  assert.equal(count(run.stdout, UNUSED), 3);
+});
+
 test('explain prints the label and the unused-model message', async () => {
   const unused = explainFailures(await scripted(script.reply, true));
   assert.equal(count(unused, LABEL), 1);

@@ -711,6 +711,7 @@ function printBatch(batch: WorkflowBatch, destination: string) {
   if (usedScriptedModel(batch)) console.log(SCRIPTED_MODEL_LABEL);
   for (const [i, run] of (batch.failedControls ?? []).entries()) {
     console.log(`Control attempt ${i + 1}: ${run.status}`);
+    printIssue(run);
     for (const check of run.assertions.filter((c) => !c.passed))
       console.log(`  ${failureLine(check)}`);
   }
@@ -719,12 +720,14 @@ function printBatch(batch: WorkflowBatch, destination: string) {
       ? `Control attempt ${batch.failedControls.length + 1}: ${batch.baseline.status}`
       : `Control: ${batch.baseline.status}`,
   );
+  printIssue(batch.baseline);
   for (const check of batch.baseline.assertions.filter((c) => !c.passed))
     console.log(`  ${failureLine(check)}`);
   for (const run of batch.runs) {
     console.log(`${run.scenario.title}: ${run.status}`);
     const untested = unreachedLine(run);
     if (untested) console.log(`  ${untested}`);
+    printIssue(run);
     for (const check of run.assertions.filter((c) => !c.passed))
       console.log(`  ${failureLine(check)}`);
   }
@@ -732,6 +735,15 @@ function printBatch(batch: WorkflowBatch, destination: string) {
   console.log(
     `Completed ${batch.runs.length}/${batch.planned} fault trials. Report: ${destination}`,
   );
+}
+
+/** Why a run stopped early or tested nothing, as its last error or limit event says. */
+function printIssue(run: WorkflowReport) {
+  if (!run.issue) return;
+  const event = [...run.events]
+    .reverse()
+    .find((e) => e.kind === 'error' || e.kind === 'limit');
+  console.log(`  ${event?.detail ?? `Run stopped: ${run.issue}.`}`);
 }
 
 /** A failed check with its numbers, e.g. "Refunds: expected 1, observed 2." */

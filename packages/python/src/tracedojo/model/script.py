@@ -125,6 +125,14 @@ def classify_result(result: dict[str, Any]) -> dict[str, Any]:
     try:
         parsed, is_json = loads(text), True
     except ValueError:
+        # Plain text, unless it starts like JSON: then it was cut off or garbled.
+        if text.lstrip()[:1] in ("{", "["):
+            return {
+                "ok": False,
+                "code": "MALFORMED",
+                "message": "The tool result is not valid JSON",
+                "retryable": True,
+            }
         parsed, is_json = None, False
     if is_json and isinstance(parsed, dict) and parsed.get("ok") is False:
         error = parsed.get("error")

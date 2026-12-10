@@ -219,6 +219,7 @@ async def _test(values: argparse.Namespace) -> int:
         failed_controls = batch.get("failedControls", [])
         for i, run in enumerate(failed_controls, 1):
             print(f"Control attempt {i}: {run['status']}")
+            _print_issue(run)
             for check in run["assertions"]:
                 if not check["passed"]:
                     print(f"  {_failure_line(check)}")
@@ -227,6 +228,7 @@ async def _test(values: argparse.Namespace) -> int:
             if failed_controls
             else f"Control: {batch['baseline']['status']}"
         )
+        _print_issue(batch["baseline"])
         for check in batch["baseline"].get("assertions", []):
             if not check["passed"]:
                 print(f"  {_failure_line(check)}")
@@ -235,6 +237,7 @@ async def _test(values: argparse.Namespace) -> int:
             untested = _unreached_line(run)
             if untested:
                 print(f"  {untested}")
+            _print_issue(run)
             for check in run["assertions"]:
                 if not check["passed"]:
                     print(f"  {_failure_line(check)}")
@@ -328,6 +331,15 @@ def _failure_line(check: dict) -> str:
         return text if len(text) <= 80 else text[:77] + "..."
 
     return f"{check['label']}: expected {short(check['expected'])}, observed {short(check['actual'])}."
+
+
+def _print_issue(run: dict) -> None:
+    """Why a run stopped early or tested nothing, as its last error or limit event says."""
+    if not run.get("issue"):
+        return
+    events = [e for e in run.get("events", []) if e["kind"] in ("error", "limit")]
+    detail = events[-1]["detail"] if events else f"Run stopped: {run['issue']}."
+    print(f"  {detail}")
 
 
 def _unreached_line(run: dict) -> str:

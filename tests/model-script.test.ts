@@ -226,3 +226,25 @@ test('two consecutive steps that call the same tool each get one call', () => {
     { kind: 'text', text: 'Added x and y.' },
   );
 });
+
+test('retries a cut-off JSON result as MALFORMED, then blocks', () => {
+  assert.deepEqual(classifyResult({ text: '{"ok":true,"data":' }), {
+    ok: false,
+    code: 'MALFORMED',
+    message: 'The tool result is not valid JSON',
+    retryable: true,
+  });
+  assert.deepEqual(classifyResult({ text: '  [1, 2' }).ok, false);
+  assert.deepEqual(classifyResult({ text: '{not json at all' }).ok, false);
+  const script = parseModelScript(base);
+  const cut: HistoryCall = { name: 'search_flights', args: {}, result: { text: '{"ok":true,"data":' } };
+  assert.deepEqual(decideTurn(script, tools, [cut]), {
+    kind: 'tool',
+    name: 'search_flights',
+    args: { from: 'ZRH' },
+  });
+  assert.deepEqual(decideTurn(script, tools, [cut, cut]), {
+    kind: 'text',
+    text: 'I could not finish: MALFORMED: The tool result is not valid JSON.',
+  });
+});
