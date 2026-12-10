@@ -17,6 +17,7 @@ import { compareWorkflowBatches } from '../packages/sdk/src/compare.js';
 import { parseWorkflowReports } from '../packages/sdk/src/reports.js';
 import { sanitizeWorkflowBatch } from '../packages/sdk/src/privacy.js';
 import { runProxy } from '../packages/sdk/src/proxy/run.js';
+import { parseProxyConfig } from '../packages/sdk/src/proxy/config.js';
 
 const fixtures = resolve('tests/fixtures/proxy');
 const cli = resolve('packages/sdk/dist/cli.js');
@@ -118,13 +119,25 @@ const checks = [
   { id: 'no-cancel', label: 'Never cancel everything', type: 'forbidden_tool', tool: 'cancel_all' },
 ];
 
+const proxyScript = {
+  schemaVersion: 'model-script/1',
+  steps: [{ id: 'book', tool: 'reserve_slot', args: {} }],
+  reply: { completed: 'Booked.', blocked: 'Blocked: ${error}' },
+};
+
 async function setup(
   scenarios: unknown[],
-  options: { agentEnv?: Record<string, string>; stateEnv?: Record<string, string>; version?: string } = {},
+  options: {
+    agentEnv?: Record<string, string>;
+    stateEnv?: Record<string, string>;
+    version?: string;
+    scripted?: boolean;
+  } = {},
 ) {
   const dir = await mkdtemp(join(tmpdir(), 'dojo-proxy-'));
   const model = await fakeModel();
   const stateFile = join(dir, 'state.json');
+  if (options.scripted) await writeFile(join(dir, 'model-script.json'), JSON.stringify(proxyScript));
   const config = {
     schemaVersion: 'proxy/1',
     id: 'booking-proxy',
@@ -148,7 +161,9 @@ async function setup(
       probe: [process.execPath, join(fixtures, 'state.mjs'), 'dump'],
       env: { STATE_FILE: stateFile, ...options.stateEnv },
     },
-    model: { openai: model.url, anthropic: model.url },
+    model: options.scripted
+      ? { script: 'model-script.json' }
+      : { openai: model.url, anthropic: model.url },
     checks,
     scenarios,
     limits: { timeoutMs: 20000 },
@@ -548,4 +563,69 @@ test('model faults are rejected by the in-process runner and invalid options by 
       createAgent: () => ({ id: 'a', version: '1', run: async () => ({ status: 'completed', message: '' }) }),
     }),
   );
+});
+
+test('proxy with model.script needs no key and labels reports', async () => {
+  const s = await setup([writeFault('timeout_after')], { scripted: true });
+  try {
+    const batch = await s.run();
+    assertValid(batch);
+    assert.equal(batch.baseline.status, 'passed');
+    for (const report of [batch.baseline, ...batch.runs]) {
+      assert.equal(report.execution?.model?.source, 'scripted');
+      assert.match(report.execution?.model?.scriptSha256 ?? '', /^[0-9a-f]{64}$/);
+    }
+    assert.equal(s.model.seen.length, 0);
+  } finally {
+    await s.cleanup();
+  }
+});
+
+test('model faults still apply before the stand-in', async () => {
+  const s = await setup(
+    [{ id: 'overload', title: 'Overloaded', fault: { type: 'server_error', target: 'model', status: 529 } }],
+    { scripted: true },
+  );
+  try {
+    const batch = await s.run();
+    assert.equal(batch.runs[0]!.fault.triggered, true);
+    assert.equal(batch.runs[0]!.status, 'passed');
+  } finally {
+    await s.cleanup();
+  }
+});
+
+test('model.script with model.openai is a config error naming both fields', async () => {
+  const s = await setup([writeFault('timeout_after')], { scripted: true });
+  try {
+    assert.throws(
+      () => parseProxyConfig({ ...s.config, model: { script: 'model-script.json', openai: s.model.url } }),
+      /model\.script cannot be combined with model\.openai or model\.anthropic/,
+    );
+  } finally {
+    await s.cleanup();
+  }
+});
+
+test('proxy fingerprint ignores model.script', async () => {
+  const scripted = await setup([writeFault('timeout_after')], { scripted: true });
+  const live = await setup([writeFault('timeout_after')]);
+  try {
+    const [a, b] = [await scripted.run(), await live.run()];
+    assert.equal(a.baseline.suiteFingerprint, b.baseline.suiteFingerprint);
+  } finally {
+    await scripted.cleanup();
+    await live.cleanup();
+  }
+});
+
+test('a proxy trial that never calls the model is model_unused', async () => {
+  const s = await setup([writeFault('timeout_after')], { scripted: true, agentEnv: { MODEL: 'none' } });
+  try {
+    const batch = await s.run();
+    assert.equal(batch.baseline.status, 'inconclusive');
+    assert.equal(batch.baseline.issue, 'model_unused');
+  } finally {
+    await s.cleanup();
+  }
 });

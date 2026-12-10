@@ -68,9 +68,16 @@ export const proxyConfigSchema = z
       cwd,
       env,
     }),
-    /** Upstream model API origins. Defaults are the public provider APIs. */
+    /**
+     * Upstream model API origins. Defaults are the public provider APIs.
+     * `script` instead serves a scripted stand-in model (path relative to this file).
+     */
     model: z
-      .strictObject({ openai: httpUrl.optional(), anthropic: httpUrl.optional() })
+      .strictObject({
+        openai: httpUrl.optional(),
+        anthropic: httpUrl.optional(),
+        script: z.string().trim().min(1).max(500).optional(),
+      })
       .optional(),
     checks,
     scenarios: z
@@ -101,6 +108,12 @@ export const proxyConfigSchema = z
     port: z.number().int().min(0).max(65535).optional(),
   })
   .superRefine((config, ctx) => {
+    if (config.model?.script && (config.model.openai || config.model.anthropic))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['model', 'script'],
+        message: 'model.script cannot be combined with model.openai or model.anthropic.',
+      });
     if (
       new Set(config.scenarios.map((s) => s.id)).size !==
         config.scenarios.length ||

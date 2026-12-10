@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Syed Arman
 
+import { MODEL_UNUSED } from '../model/server.js';
 import { randomUUID } from 'node:crypto';
 import {
   boundedJson,
@@ -415,7 +416,10 @@ export class ProxyTrial {
           ? 'limit'
           : 'error',
         visibility: 'evaluator',
-        detail: `Run stopped: ${issue}. Partial evidence preserved.`,
+        detail:
+          issue === 'model_unused'
+            ? MODEL_UNUSED
+            : `Run stopped: ${issue}. Partial evidence preserved.`,
       });
     const scenario = this.options.scenario;
     const definitions = trialChecks(config.checks, scenario, [
