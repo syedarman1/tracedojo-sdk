@@ -122,7 +122,13 @@ async function tool(name, args) {
 function finish(status, message, output) {
   writeFileSync(
     env.TRACEDOJO_COMPLETION_FILE,
-    JSON.stringify({ status, message, ...(output ? { output } : {}) }),
+    JSON.stringify({
+      status,
+      message,
+      ...(output || env.ECHO_ENV
+        ? { output: { ...output, ...(env.ECHO_ENV ? { env: env[env.ECHO_ENV] ?? '' } : {}) } }
+        : {}),
+    }),
   );
   mcp.close();
   process.exit(0);

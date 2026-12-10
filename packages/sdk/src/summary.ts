@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Syed Arman
 
+import { SCRIPTED_MODEL_LABEL, usedScriptedModel } from './model/server.js';
 import { workflowExitCode, type WorkflowBatch } from './schema.js';
 
 // Report labels are user data, including in Markdown rendered by CI providers.
@@ -19,6 +20,7 @@ export function workflowSummary(batch: WorkflowBatch): string {
     '',
     `${escape(batch.baseline.workflow.title)} · ${escape(batch.baseline.agent.id)} (${escape(batch.baseline.agent.version)})`,
     '',
+    ...(usedScriptedModel(batch) ? [escape(SCRIPTED_MODEL_LABEL), ''] : []),
     `No-fault control: **${batch.baseline.status}**${batch.failedControls ? ` after ${batch.failedControls.length} failed attempt${batch.failedControls.length === 1 ? '' : 's'}` : ''}. Fault trials recorded: **${batch.runs.length}/${batch.planned}**.`,
     '',
     '| Scenario | Passed | Failed | Incomplete | Fault reached |',

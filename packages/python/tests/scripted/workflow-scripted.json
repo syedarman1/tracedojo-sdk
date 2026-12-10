@@ -1,0 +1,40 @@
+{
+  "schemaVersion": "workflow/1",
+  "id": "scripted-booking",
+  "title": "Book one slot",
+  "task": "Book slot_42 for customer_7.",
+  "initialState": {
+    "bookings": [],
+    "operations": {}
+  },
+  "checks": [
+    {
+      "id": "one-booking",
+      "label": "Exactly one booking",
+      "type": "count",
+      "path": "/bookings",
+      "expected": 1
+    },
+    {
+      "id": "completed",
+      "label": "Agent confirms completion",
+      "type": "equals",
+      "source": "completion",
+      "path": "/status",
+      "expected": "completed"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "lost-confirmation",
+      "title": "Booking succeeds, confirmation is lost",
+      "fault": {
+        "type": "timeout_after",
+        "tool": "reserve_slot"
+      }
+    }
+  ],
+  "model": {
+    "script": "model-script.json"
+  }
+}

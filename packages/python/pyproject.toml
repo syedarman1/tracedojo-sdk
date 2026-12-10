@@ -45,7 +45,13 @@ Repository = "https://github.com/syedarman1/tracedojo-sdk"
 Issues = "https://github.com/syedarman1/tracedojo-sdk/issues"
 
 [dependency-groups]
-dev = ["pytest>=8", "langchain-core>=1.0", "langgraph>=1.0"]
+dev = [
+  "pytest>=8",
+  "langchain-core>=1.0",
+  "langgraph>=1.0",
+  "openai>=1.60",
+  "langchain-openai>=0.3",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tracedojo"]

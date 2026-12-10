@@ -13,6 +13,7 @@ import {
   resultSchema,
   stableJson,
   unreachedFault,
+  withoutModel,
   workflowBatchSchema,
   workflowReportSchema,
   type Json,
@@ -27,6 +28,9 @@ import {
   runControl,
 } from './schema.js';
 export * from './schema.js';
+export * from './model/script.js';
+export * from './model/server.js';
+import { MODEL_UNUSED, type ScriptedModel } from './model/server.js';
 import { TrialClock, type WorkflowClock } from './clock.js';
 export type { WorkflowClock } from './clock.js';
 
@@ -42,6 +46,8 @@ export interface SimulatedTool {
 export interface WorkflowContext {
   clock: WorkflowClock;
   task: string;
+  /** Origin of the scripted stand-in model when the suite uses one. OpenAI clients use `${modelUrl}/v1`. */
+  modelUrl?: string;
   signal: AbortSignal;
   call(tool: string, args: Record<string, Json>): Promise<ToolResult | string>;
   /** Record bounded, evaluator-only model telemetry. Never include credentials or private reasoning. */
@@ -80,8 +86,10 @@ async function trial(
   fingerprint: string,
   execution: NonNullable<WorkflowReport['execution']>,
   signal?: AbortSignal,
+  model?: ScriptedModel,
 ): Promise<WorkflowReport> {
   const start = performance.now();
+  const modelRequests = model?.requests() ?? 0;
   const initialState = structuredClone(workflow.initialState);
   let state = structuredClone(initialState);
   const events: WorkflowEvent[] = [];
@@ -418,6 +426,7 @@ async function trial(
           signal: controller.signal,
           call,
           clock: clock.api,
+          ...(model ? { modelUrl: model.url } : {}),
           recordModel(observation) {
             guard();
             const parsed = z
@@ -472,6 +481,19 @@ async function trial(
     if (timer) clearTimeout(timer);
     signal?.removeEventListener('abort', abort);
     if (rejectAbort) signal?.removeEventListener('abort', rejectAbort);
+  }
+  // A completed run that never reached the stand-in may have used a real model
+  // through its own client, so its result cannot carry the scripted label.
+  if (!issue && model && model.requests() === modelRequests) {
+    issue = 'model_unused';
+    events.push({
+      id: `evt_${events.length + 1}`,
+      sequence: events.length + 1,
+      ...(workflow.clock ? { timeMs: clock.api.now() } : {}),
+      kind: 'error',
+      visibility: 'evaluator',
+      detail: MODEL_UNUSED,
+    });
   }
   const definitions = trialChecks(
     workflow.checks,
@@ -529,9 +551,20 @@ async function trial(
 export async function runWorkflow(
   input: unknown,
   adapter: WorkflowAdapter,
-  options: { trials?: number; signal?: AbortSignal; commitSha?: string } = {},
+  options: {
+    trials?: number;
+    signal?: AbortSignal;
+    commitSha?: string;
+    /** A started scripted model. Required when the workflow has `model`. */
+    model?: ScriptedModel;
+  } = {},
 ): Promise<WorkflowBatch> {
   const workflow = parseWorkflow(input);
+  if (workflow.model && !options.model)
+    throw new Error(
+      'Start the scripted model with startScriptedModel, or run this suite with tracedojo test.',
+    );
+  const model = options.model;
   const commitSha =
     options.commitSha === undefined
       ? undefined
@@ -547,6 +580,7 @@ export async function runWorkflow(
     trialsPerScenario: trials,
     scenarioIds: workflow.scenarios.map((scenario) => scenario.id),
     ...(commitSha ? { commitSha } : {}),
+    ...(model ? { model: { source: 'scripted' as const, scriptSha256: model.sha256 } } : {}),
   };
   if (
     !adapter ||
@@ -584,7 +618,7 @@ export async function runWorkflow(
       );
   }
   const fingerprint = createHash('sha256')
-    .update(stableJson(workflow))
+    .update(stableJson(withoutModel(workflow)))
     .digest('hex');
   const seen = new WeakSet<object>();
   let identity: z.infer<typeof metadata> | undefined;
@@ -620,6 +654,7 @@ export async function runWorkflow(
         fingerprint,
         execution,
         options.signal,
+        model,
       ),
     options.signal,
   );
@@ -657,6 +692,7 @@ export async function runWorkflow(
           fingerprint,
           execution,
           options.signal,
+          model,
         );
         batch.runs.push(report);
         // A fault the agent never reached says nothing about the next scenario,

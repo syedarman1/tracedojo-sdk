@@ -1,0 +1,26 @@
+{
+  "script": {
+    "schemaVersion": "model-script/1",
+    "steps": [
+      {
+        "id": "make",
+        "tool": "create_entities",
+        "args": {}
+      }
+    ],
+    "reply": {
+      "completed": "Done.",
+      "blocked": "Blocked: ${error}"
+    }
+  },
+  "offeredTools": [
+    "memory__create_entities"
+  ],
+  "history": [],
+  "sha256": "011655a600418db09393ecb225b1eb9d389155e539009b1f4b31a16df0c97da7",
+  "expected": {
+    "kind": "tool",
+    "name": "memory__create_entities",
+    "args": {}
+  }
+}

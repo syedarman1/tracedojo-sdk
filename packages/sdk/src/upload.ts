@@ -36,6 +36,7 @@ export async function uploadWorkflowReports(
   let duplicates = 0;
   for (let start = 0; start < reports.length; start += 21) {
     const chunk = reports.slice(start, start + 21);
+    const scripted = chunk.some((report) => report.execution?.model !== undefined);
     const body = JSON.stringify({
       schemaVersion: 'workflow-upload/1',
       reports: chunk,
@@ -67,6 +68,10 @@ export async function uploadWorkflowReports(
         await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
         continue;
       }
+      if (response.status === 400 && scripted)
+        throw new Error(
+          'Upload rejected (HTTP 400). This server does not support scripted-model reports yet. Upgrade TraceDojo on the server, or upload reports from a live model. The local report is preserved; retry safely.',
+        );
       if (response.status !== 201)
         throw new Error(
           `Upload rejected (HTTP ${response.status}). Check your project, token, or quota. The local report is preserved; retry safely.`,

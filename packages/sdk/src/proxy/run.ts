@@ -44,6 +44,7 @@ import {
 } from './mcp.js';
 import { defaultOrigins, handleModelRequest, type Provider } from './model.js';
 import { ProxyTrial, Stop, type Issue } from './trial.js';
+import { loadModelScript, startScriptedModel } from '../model/server.js';
 
 export { parseProxyConfig, proxyConfigSchema } from './config.js';
 export type { ProxyConfig } from './config.js';
@@ -242,6 +243,10 @@ export async function runProxy(
   const base = resolve(options.configDir);
   const output = options.output ?? 'inherit';
   const at = (dir?: string) => resolve(base, dir ?? '.');
+  // Load the script before anything runs, so a bad path fails with its name.
+  const script = config.model?.script
+    ? await loadModelScript(resolve(base, config.model.script))
+    : undefined;
   // Expand ${VAR} references up front so a missing secret fails before any run.
   const agentEnv = expandRecord(config.agent.env);
   const stateEnv = { ...process.env, ...expandRecord(config.state.env) };
@@ -374,6 +379,15 @@ export async function runProxy(
     response.end(JSON.stringify(Array.isArray(parsed) ? results : results[0]));
   };
 
+  const standIn = script ? await startScriptedModel(script) : undefined;
+  // Model SDKs refuse to start without a key; the stand-in ignores it.
+  const placeholderKeys = standIn
+    ? Object.fromEntries(
+        ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY']
+          .filter((key) => agentEnv[key] === undefined && process.env[key] === undefined)
+          .map((key) => [key, 'tracedojo-scripted-model']),
+      )
+    : {};
   const server = createServer((request, response) => {
     void (async () => {
       try {
@@ -387,7 +401,7 @@ export async function runProxy(
           return await handleModelRequest(
             active.trial,
             provider,
-            config.model?.[provider] ?? defaultOrigins[provider],
+            standIn?.url ?? config.model?.[provider] ?? defaultOrigins[provider],
             `${model[2]}${url.search}`,
             request,
             response,
@@ -436,15 +450,16 @@ export async function runProxy(
     }
   });
   await new Promise<void>((done, fail) => {
-    server.once('error', (error: NodeJS.ErrnoException) =>
+    server.once('error', (error: NodeJS.ErrnoException) => {
+      void standIn?.close();
       fail(
         new Error(
           error.code === 'EADDRINUSE'
             ? `Port ${port} is in use. Choose another with --port.`
             : 'Could not start the proxy listener.',
         ),
-      ),
-    );
+      );
+    });
     server.listen(port, '127.0.0.1', () => done());
   });
   const address = server.address();
@@ -457,6 +472,7 @@ export async function runProxy(
     trialsPerScenario: trials,
     scenarioIds: config.scenarios.map((scenario) => scenario.id),
     ...(commitSha ? { commitSha } : {}),
+    ...(standIn ? { model: { source: 'scripted' as const, scriptSha256: standIn.sha256 } } : {}),
   };
   let fingerprint = '';
   let controlState: State | undefined;
@@ -507,6 +523,7 @@ export async function runProxy(
     let exitCode: number | null = null;
     let issue: Issue | undefined;
     let completion: WorkflowCompletion | undefined;
+    const modelRequests = standIn?.requests() ?? 0;
     const cancel = () => trial.fail(new Stop('cancelled'));
     options.signal?.addEventListener('abort', cancel, { once: true });
     const deadline = setTimeout(
@@ -527,7 +544,10 @@ export async function runProxy(
             TRACEDOJO_PROXY_PORT: String(port),
             TRACEDOJO_COMPLETION_FILE: completionFile,
             OPENAI_BASE_URL: `${url}/openai/v1`,
+            // LangChain's ChatOpenAI reads OPENAI_API_BASE before OPENAI_BASE_URL.
+            OPENAI_API_BASE: `${url}/openai/v1`,
             ANTHROPIC_BASE_URL: `${url}/anthropic`,
+            ...placeholderKeys,
           },
           detached: true,
           stdio: ['ignore', 'pipe', output === 'inherit' ? 'inherit' : 'ignore'],
@@ -601,6 +621,11 @@ export async function runProxy(
       }
     }
     await rm(scratch, { recursive: true, force: true });
+    // A completed run that sent no model request through the proxy may have used
+    // a real model some other way, so it cannot carry the scripted label as a pass.
+    // Requests answered by a model fault count: they reached the proxy.
+    if (!issue && !trial.fatal && standIn && trial.modelCalls === 0 && standIn.requests() === modelRequests)
+      issue = 'model_unused';
     return trial.finish({ fingerprint, execution }, { completion, issue });
   };
 
@@ -667,6 +692,7 @@ export async function runProxy(
       server.close(() => done());
       server.closeAllConnections();
     });
+    await standIn?.close();
   }
 }
 

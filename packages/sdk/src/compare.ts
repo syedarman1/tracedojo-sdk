@@ -71,7 +71,26 @@ function failureCounts(runs: WorkflowReport[]) {
 }
 
 /** Compare matched observations, never treat missing or changed evidence as a pass. */
+const MODEL_NOTE =
+  'Baseline and candidate used different models; differences may come from the model, not the agent.';
+const modelKey = (input: unknown) => {
+  const parsed = workflowBatchSchema.safeParse(input);
+  return parsed.success ? (parsed.data.baseline.execution?.model?.scriptSha256 ?? 'live') : undefined;
+};
+
 export function compareWorkflowBatches(
+  baseInput: unknown,
+  candidateInput: unknown,
+): WorkflowComparison {
+  const result = compareBatches(baseInput, candidateInput);
+  if (result.status === 'incomparable') return result;
+  // The note never changes the verdict: a model swap is worth knowing, not a regression.
+  return modelKey(baseInput) !== modelKey(candidateInput)
+    ? { ...result, reason: `${result.reason} ${MODEL_NOTE}` }
+    : result;
+}
+
+function compareBatches(
   baseInput: unknown,
   candidateInput: unknown,
 ): WorkflowComparison {

@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import {
   runWorkflow,
+  type Workflow,
   type WorkflowAdapter,
   type WorkflowBatch,
   type WorkflowReport,
@@ -34,6 +35,13 @@ import { writeFaultMatrix, testFaultMatrix } from "./matrix-cli.js";
 import type { MatrixOptions } from "./matrix.js";
 import { serveMcp } from "./mcp/server.js";
 import { sdkVersion } from "./version.js";
+import {
+  loadModelScript,
+  SCRIPTED_MODEL_LABEL,
+  startScriptedModel,
+  usedScriptedModel,
+  withScriptedModel,
+} from "./model/server.js";
 import { explainFailures } from "./mcp/explain.js";
 import { connectStdio, DEFAULT_PROXY_PORT, runProxy } from "./proxy/run.js";
 import {
@@ -46,6 +54,7 @@ const help = `TraceDojo — test your agent against controlled tool failures
 
   tracedojo demo
   tracedojo explain report.json                       # what failed, what the agent saw, what changed
+  tracedojo model-stub --script model-script.json      # a stand-in model, no key needed
   tracedojo init --out dojo --ci
   tracedojo templates
   tracedojo init --template refunds --out dojo
@@ -188,6 +197,7 @@ async function main() {
       commit: { type: "string" },
       port: { type: "string" },
       scenarios: { type: "string" },
+      script: { type: "string" },
       "out-dir": { type: "string" },
       format: { type: "string" },
       dojo: { type: "string" },
@@ -267,6 +277,7 @@ async function main() {
           Number(values.trials ?? 1),
           controller.signal,
           values.commit,
+          dirname(resolve(positionals[1]!)),
         );
         for (const suite of result.suites)
           console.log(`${suite.tool}: ${suite.status}`);
@@ -311,6 +322,26 @@ async function main() {
     console.log(
       `Saved the prove-the-fix skill to ${relative(process.cwd(), destination)}.`,
     );
+    return;
+  }
+  if (command === "model-stub") {
+    if (
+      positionals.length !== 1 ||
+      !values.script ||
+      Object.keys(values).some((key) => !["script", "port"].includes(key))
+    )
+      throw new Error("Use: tracedojo model-stub --script model-script.json [--port N]");
+    const port = values.port === undefined ? 0 : Number(values.port);
+    if (!Number.isInteger(port) || port < 0 || port > 65535)
+      throw new Error("--port must be a whole number from 0 to 65535.");
+    const model = await startScriptedModel(await loadModelScript(resolve(values.script)), { port });
+    console.log(`OPENAI_BASE_URL=${model.url}/v1\nANTHROPIC_BASE_URL=${model.url}`);
+    console.error("Scripted model running. It tests your agent's code, not a real model's judgment. Press Ctrl-C to stop.");
+    await new Promise<void>((done) => {
+      process.once("SIGINT", done);
+      process.once("SIGTERM", done);
+    });
+    await model.close();
     return;
   }
   if (command === "mcp") {
@@ -537,7 +568,7 @@ async function main() {
     );
     return;
   }
-  let workflow;
+  let workflow: Workflow | undefined;
   let proxyConfig: unknown;
   const trials = Number(values.trials ?? 1);
   if (command === "proxy") {
@@ -621,19 +652,24 @@ async function main() {
       process.exitCode = workflowExitCode(batch);
       return;
     }
-    let adapter: WorkflowAdapter;
-    try {
-      adapter = await import(pathToFileURL(resolve(values.adapter!)).href);
-    } catch {
-      throw new Error(
-        "Could not load the adapter. Check its syntax and installed dependencies.",
-      );
-    }
+    // The environment points at the stand-in before the adapter loads, because
+    // model clients often read their base URL when they are constructed.
     const batch = sanitizeWorkflowBatch(
-      await runWorkflow(workflow, adapter, {
-        trials,
-        signal: controller.signal,
-        commitSha: values.commit,
+      await withScriptedModel(workflow!, dirname(resolve(values.config!)), async (model) => {
+        let adapter: WorkflowAdapter;
+        try {
+          adapter = await import(pathToFileURL(resolve(values.adapter!)).href);
+        } catch {
+          throw new Error(
+            "Could not load the adapter. Check its syntax and installed dependencies.",
+          );
+        }
+        return runWorkflow(workflow!, adapter, {
+          trials,
+          signal: controller.signal,
+          commitSha: values.commit,
+          ...(model ? { model } : {}),
+        });
       }),
     );
     await output.writeFile(JSON.stringify(batch, null, 2) + "\n");
@@ -672,6 +708,7 @@ function existingOutput(path: string | undefined) {
 
 /** Prints each trial with the checks that failed, starting with the control. */
 function printBatch(batch: WorkflowBatch, destination: string) {
+  if (usedScriptedModel(batch)) console.log(SCRIPTED_MODEL_LABEL);
   for (const [i, run] of (batch.failedControls ?? []).entries()) {
     console.log(`Control attempt ${i + 1}: ${run.status}`);
     for (const check of run.assertions.filter((c) => !c.passed))

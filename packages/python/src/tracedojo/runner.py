@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Literal, Mapping, Protocol, Union
 
+from .model.server import MODEL_UNUSED
 from ._json import JsonError, bounded_json, clone, is_integer, stable_json, utf8_size
 from .clock import ImmediateQueue, TrialClock, WorkflowClock
 from .errors import TracedojoError
@@ -80,7 +81,7 @@ def tool(kind: Literal["read", "write"]) -> Callable[[ToolHandler], Tool]:
 class WorkflowContext:
     """What an agent sees during one trial. Route every tool call through ``call``."""
 
-    __slots__ = ("task", "signal", "clock", "_call", "_record")
+    __slots__ = ("task", "signal", "clock", "model_url", "_call", "_record")
 
     def __init__(
         self,
@@ -89,10 +90,13 @@ class WorkflowContext:
         clock: WorkflowClock,
         call: Callable[[str, dict[str, Any]], "asyncio.Future[Any]"],
         record: Callable[..., None],
+        model_url: str | None = None,
     ) -> None:
         self.task = task
         self.signal = signal
         self.clock = clock
+        #: Origin of the scripted stand-in model when the suite uses one. OpenAI clients use f"{model_url}/v1".
+        self.model_url = model_url
         self._call = call
         self._record = record
 
@@ -114,7 +118,7 @@ class WorkflowContext:
 
         The replacement must still route through this context's ``call``.
         """
-        return WorkflowContext(self.task, self.signal, self.clock, call, self._record)  # type: ignore[arg-type]
+        return WorkflowContext(self.task, self.signal, self.clock, call, self._record, self.model_url)  # type: ignore[arg-type]
 
 
 class Agent(Protocol):
@@ -184,7 +188,10 @@ class _Trial:
         fingerprint: str,
         execution: dict[str, Any],
         signal: Signal | None,
+        model: Any = None,
     ) -> None:
+        self.model = model
+        self.model_requests = model.requests() if model else 0
         self.workflow = workflow
         self.tools = tools
         self.agent = agent
@@ -549,7 +556,12 @@ class _Trial:
                 raise TrialStopped("cancelled")
             timer = self.loop.call_later(self.limits["timeoutMs"] / 1000, on_deadline)
             context = WorkflowContext(
-                self.workflow["task"], self.controller, self.clock.api, self.call, self.record_model
+                self.workflow["task"],
+                self.controller,
+                self.clock.api,
+                self.call,
+                self.record_model,
+                self.model.url if self.model else None,
             )
             run = _get(self.agent, "run")
 
@@ -614,6 +626,13 @@ class _Trial:
             for leftover in [agent_task, *self.tasks]:
                 if leftover is not None and not leftover.done():
                     leftover.cancel()
+        # A completed run that never reached the stand-in may have used a real
+        # model through its own client, so its result cannot carry the scripted label.
+        if not self.issue and self.model and self.model.requests() == self.model_requests:
+            self.issue = "model_unused"
+            self.events.append(
+                self._stamp({"kind": "error", "visibility": "evaluator", "detail": MODEL_UNUSED})
+            )
         return self.report()
 
     def report(self) -> dict[str, Any]:
@@ -681,6 +700,7 @@ async def run_workflow(
     trials: int = 1,
     signal: Signal | None = None,
     commit_sha: str | None = None,
+    model: Any = None,
 ) -> dict[str, Any]:
     """Run trusted local agent code against isolated, developer-defined simulated tools.
 
@@ -690,12 +710,18 @@ async def run_workflow(
     ``workflow-batch/1`` dict that validates against the JavaScript SDK's schema.
     """
     workflow = parse_workflow(workflow)
+    if "model" in workflow and model is None:
+        raise TracedojoError(
+            "Start the scripted model with start_scripted_model, or run this suite with tracedojo test."
+        )
     if commit_sha is not None and not is_commit_sha(commit_sha):
         raise SchemaError("commit_sha must be a full lowercase Git SHA.")
     if not is_integer(trials) or not 1 <= trials <= 20:
         raise SchemaError("trials must be from 1 to 20.")
     trials = int(trials)
     execution: dict[str, Any] = {"id": str(uuid.uuid4())}
+    if model is not None:
+        execution["model"] = {"source": "scripted", "scriptSha256": model.sha256}
     if commit_sha:
         execution["commitSha"] = commit_sha
     execution["trialsPerScenario"] = trials
@@ -719,7 +745,9 @@ async def run_workflow(
                 "Every fault must target a registered tool; permission revocation and duplicate delivery "
                 "require a write tool; stale reads require a read tool."
             )
-    fingerprint = hashlib.sha256(stable_json(workflow).encode("utf-8")).hexdigest()
+    # The model is left out, so switching to the stand-in keeps baselines comparable.
+    suite = {key: value for key, value in workflow.items() if key != "model"}
+    fingerprint = hashlib.sha256(stable_json(suite).encode("utf-8")).hexdigest()
     seen: list[Any] = []
     identity: dict[str, str] | None = None
 
@@ -753,6 +781,7 @@ async def run_workflow(
             fingerprint,
             execution,
             signal,
+            model,
         ).run()
 
     # One stochastic miss should not skip every fault trial. Failed attempts are
@@ -793,7 +822,7 @@ async def run_workflow(
                     )
                     stop = True
                     break
-                report = await _Trial(workflow, tools, agent, scenario, fingerprint, execution, signal).run()
+                report = await _Trial(workflow, tools, agent, scenario, fingerprint, execution, signal, model).run()
                 batch["runs"].append(report)
                 # A fault the agent never reached says nothing about the next scenario,
                 # so keep testing. Only an interrupted trial stops the batch.
@@ -816,6 +845,9 @@ def run_workflow_sync(
     trials: int = 1,
     signal: Signal | None = None,
     commit_sha: str | None = None,
+    model: Any = None,
 ) -> dict[str, Any]:
     """Synchronous wrapper around :func:`run_workflow` for scripts and test suites."""
-    return asyncio.run(run_workflow(workflow, adapter, trials=trials, signal=signal, commit_sha=commit_sha))
+    return asyncio.run(
+        run_workflow(workflow, adapter, trials=trials, signal=signal, commit_sha=commit_sha, model=model)
+    )

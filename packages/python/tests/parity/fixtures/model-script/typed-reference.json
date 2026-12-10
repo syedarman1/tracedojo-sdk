@@ -1,0 +1,58 @@
+{
+  "script": {
+    "schemaVersion": "model-script/1",
+    "steps": [
+      {
+        "id": "find",
+        "tool": "search_flights",
+        "args": {}
+      },
+      {
+        "id": "cancel",
+        "tool": "cancel_ticket",
+        "args": {
+          "n": "${steps.find.result.data.n}",
+          "s": "id ${steps.find.result.data.n}",
+          "o": "${steps.find.result.data}",
+          "list": [
+            "${steps.find.result.data.n}"
+          ]
+        }
+      }
+    ],
+    "reply": {
+      "completed": "Done. Cancelled ${steps.cancel.result.data.status}.",
+      "blocked": "I could not finish: ${error}."
+    }
+  },
+  "offeredTools": [
+    "search_flights",
+    "cancel_ticket"
+  ],
+  "history": [
+    {
+      "name": "search_flights",
+      "args": {},
+      "result": {
+        "text": "{\"ok\":true,\"data\":{\"n\":7,\"u\":\"ü\",\"f\":1.5}}"
+      }
+    }
+  ],
+  "sha256": "450d3530759d21ab2d8ae418d918599ea98bad3b27d5225f434f5c1be3150a8c",
+  "expected": {
+    "kind": "tool",
+    "name": "cancel_ticket",
+    "args": {
+      "n": 7,
+      "s": "id 7",
+      "o": {
+        "n": 7,
+        "u": "ü",
+        "f": 1.5
+      },
+      "list": [
+        7
+      ]
+    }
+  }
+}

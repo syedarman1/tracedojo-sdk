@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Syed Arman
 
+import { MODEL_UNUSED, SCRIPTED_MODEL_LABEL, usedScriptedModel } from '../model/server.js';
 import {
   workflowBatchSchema,
   type WorkflowEvent,
@@ -45,6 +46,7 @@ export function explainFailures(batchInput: unknown, scenarioId?: string): strin
         : `Fault: ${fault.type} on ${"tool" in fault ? fault.tool : "the model"}, ${run.fault.triggered ? 'triggered' : 'not triggered'}.`,
     );
     if (run.issue) lines.push(`Issue: ${run.issue}.`);
+    if (run.issue === 'model_unused') lines.push(MODEL_UNUSED);
     lines.push('Failed checks:');
     for (const check of run.assertions.filter((c) => !c.passed)) {
       lines.push(`- ${check.label}: ${check.detail}`);
@@ -70,7 +72,8 @@ export function explainFailures(batchInput: unknown, scenarioId?: string): strin
       lines.push(`- ${event.tool ?? 'state'}: ${describe(event)}`);
     sections.push(lines.join('\n'));
   }
-  return sections.length
+  const body = sections.length
     ? sections.join('\n\n')
     : `All ${scoped.length} runs passed.`;
+  return usedScriptedModel(batch) ? `${SCRIPTED_MODEL_LABEL}\n\n${body}` : body;
 }

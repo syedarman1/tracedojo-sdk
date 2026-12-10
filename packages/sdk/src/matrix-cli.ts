@@ -5,6 +5,7 @@ import { mkdir, open, rmdir, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runWorkflow, type WorkflowAdapter } from './index.js';
+import { withScriptedModel, type ScriptedModel } from './model/server.js';
 import {
   generateFaultMatrix,
   parseMatrixDefinition,
@@ -81,8 +82,26 @@ export async function testFaultMatrix(
   trials: number,
   signal?: AbortSignal,
   commitSha?: string,
+  /** Folder the suites' `model.script` paths are relative to (the matrix file's folder). */
+  modelBaseDir = process.cwd(),
 ) {
   const matrix = parseWorkflowMatrix(input);
+  // Every suite comes from one workflow, so they share one model script.
+  const modelConfig = matrix.suites.find((suite) => suite.workflow.model)?.workflow;
+  return withScriptedModel(modelConfig ?? {}, modelBaseDir, (model) =>
+    runMatrixSuites(matrix, adapterPath, destination, trials, signal, commitSha, model),
+  );
+}
+
+async function runMatrixSuites(
+  matrix: ReturnType<typeof parseWorkflowMatrix>,
+  adapterPath: string,
+  destination: string,
+  trials: number,
+  signal: AbortSignal | undefined,
+  commitSha: string | undefined,
+  model: ScriptedModel | undefined,
+) {
   if (commitSha !== undefined) commitShaSchema.parse(commitSha);
   if (!Number.isInteger(trials) || trials < 1 || trials > 20)
     throw new Error('--trials must be from 1 to 20.');
@@ -127,6 +146,7 @@ export async function testFaultMatrix(
             trials,
             signal,
             commitSha,
+            ...(suite.workflow.model && model ? { model } : {}),
           }),
         );
         const row = rows[index]!;

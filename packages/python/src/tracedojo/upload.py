@@ -83,6 +83,7 @@ def upload_workflow_reports(
     inserted = duplicates = 0
     for start in range(0, len(reports), 21):
         chunk = reports[start : start + 21]
+        scripted = any("model" in (report.get("execution") or {}) for report in chunk)
         body = dumps({"schemaVersion": "workflow-upload/1", "reports": chunk}).encode("utf-8")
         if len(body) > 5_000_000:
             raise TracedojoError("This upload exceeds 5 MB. Upload smaller report groups.")
@@ -103,6 +104,12 @@ def upload_workflow_reports(
             if status in (408, 500, 502, 503, 504) and attempt < 2:
                 time.sleep(0.5 * 2**attempt)
                 continue
+            if status == 400 and scripted:
+                raise TracedojoError(
+                    "Upload rejected (HTTP 400). This server does not support scripted-model reports yet. "
+                    "Upgrade TraceDojo on the server, or upload reports from a live model. "
+                    "The local report is preserved; retry safely."
+                )
             if status != 201:
                 raise TracedojoError(
                     f"Upload rejected (HTTP {status}). Check your project, token, or quota. "

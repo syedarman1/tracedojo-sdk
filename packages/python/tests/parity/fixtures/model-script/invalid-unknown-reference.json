@@ -1,0 +1,26 @@
+{
+  "script": {
+    "schemaVersion": "model-script/1",
+    "steps": [
+      {
+        "id": "find",
+        "tool": "search_flights",
+        "args": {
+          "a": "${steps.nope.result}"
+        }
+      },
+      {
+        "id": "cancel",
+        "tool": "cancel_ticket",
+        "args": {
+          "ticket_no": "${steps.find.result.data.id}"
+        }
+      }
+    ],
+    "reply": {
+      "completed": "Done. Cancelled ${steps.cancel.result.data.status}.",
+      "blocked": "I could not finish: ${error}."
+    }
+  },
+  "invalid": true
+}

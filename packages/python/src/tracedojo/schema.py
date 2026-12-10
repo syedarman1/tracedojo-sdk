@@ -59,6 +59,7 @@ _POINTER = re.compile(r"(?:/(?:[^~]|~[01])*)*", re.DOTALL)
 _SHA = re.compile(r"[a-f0-9]{40}")
 _HEX64 = re.compile(r"[a-f0-9]{64}")
 _RUN_ID = re.compile(r"run_[a-f0-9-]{36}")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
 _UUID = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}"
     r"|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff"
@@ -100,6 +101,7 @@ ISSUES = (
     "initialization",
     "clock_limit",
     "clock_contract",
+    "model_unused",
 )
 EVENT_KINDS = (
     "request",
@@ -538,7 +540,7 @@ def parse_workflow(value: object) -> dict[str, Any]:
     data = _strict(
         value,
         ("schemaVersion", "id", "title", "task", "initialState", "checks", "scenarios"),
-        ("clock", "limits"),
+        ("clock", "model", "limits"),
     )
     workflow: dict[str, Any] = {
         "schemaVersion": _literal(data["schemaVersion"], "workflow/1"),
@@ -549,6 +551,9 @@ def parse_workflow(value: object) -> dict[str, Any]:
     }
     if "clock" in data:
         workflow["clock"] = parse_clock(data["clock"])
+    if "model" in data:
+        model = _strict(data["model"], ("script",))
+        workflow["model"] = {"script": _trimmed(model["script"], 1, 500)}
     workflow["checks"] = parse_checks(data["checks"])
     workflow["scenarios"] = _array(data["scenarios"], 1, 20, _scenario)
     workflow["limits"] = _limits(data.get("limits", {}))
@@ -813,10 +818,15 @@ def evaluate_checks(
 
 
 def _execution(value: object) -> dict[str, Any]:
-    data = _strict(value, ("id", "trialsPerScenario", "scenarioIds"), ("commitSha",))
+    data = _strict(value, ("id", "trialsPerScenario", "scenarioIds"), ("commitSha", "model"))
     if not isinstance(data["id"], str) or not _UUID.fullmatch(data["id"]):
         _fail()
     execution: dict[str, Any] = {"id": data["id"]}
+    if "model" in data:
+        model = _strict(data["model"], ("source", "scriptSha256"))
+        if model["source"] != "scripted" or not isinstance(model["scriptSha256"], str) or not _SHA256.fullmatch(model["scriptSha256"]):
+            _fail()
+        execution["model"] = {"source": "scripted", "scriptSha256": model["scriptSha256"]}
     if "commitSha" in data:
         if not is_commit_sha(data["commitSha"]):
             _fail()

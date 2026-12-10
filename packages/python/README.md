@@ -137,6 +137,8 @@ as `unawaited_calls`. Use `context.clock.sleep` (not `asyncio.sleep`) so virtual
 time applies. Deadlines are cooperative: a synchronous handler that blocks the event
 loop cannot be interrupted, and adapters are trusted code, not sandboxed.
 
+No model key yet? Run any suite against a scripted stand-in model, without a model key: see [Run without a model key](https://tracedojo.com/docs#run-without-a-model-key).
+
 ## Compare, gate, and upload
 
 ```sh
