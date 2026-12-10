@@ -210,6 +210,109 @@ If you use a shipped simulation, `stripe.toolDefinitions()` returns each tool's
 name, description and a plain JSON Schema for its arguments, ready to pass to
 OpenAI, Anthropic or a local server's tool-calling API.
 
+## Run without a model key
+
+You can run a suite before you have a model key, or in CI where you do not want
+to pay for one. A scripted stand-in model answers your agent's model calls with a
+fixed plan, so the run exercises your agent's own code: its tool loop, retries,
+error handling and final answer. Every report from such a run says so:
+
+> Model: scripted stand-in. This tests your agent's code, not a real model's judgment.
+
+It is not a replacement for testing with your real model. It tells you whether
+your code handles a timeout, a lost confirmation or a revoked permission, not
+whether your model would choose the right tool.
+
+Write the plan next to `workflow.json`, as `model-script.json`:
+
+```json
+{
+  "schemaVersion": "model-script/1",
+  "steps": [
+    {
+      "id": "book",
+      "tool": "reserve_slot",
+      "args": { "customerId": "customer_7", "slot": "slot_42", "operationKey": "k1" }
+    }
+  ],
+  "retries": 1,
+  "reply": {
+    "completed": "Booked ${steps.book.result.data.id}.",
+    "blocked": "I could not book it: ${error}"
+  }
+}
+```
+
+The stand-in calls each step's tool in order, with its arguments. A later step
+can use an earlier result, such as `${steps.book.result.data.id}`; a value that is
+only a reference keeps its JSON type. A tool result with `ok: false`, or MCP text
+like `TIMEOUT: ...`, counts as an error. `TIMEOUT`, `UNAVAILABLE`, `RATE_LIMITED`,
+`SERVICE_UNAVAILABLE` and `INTERNAL` (and any error marked `retryable: true`) are
+retried up to `retries` times (default 1, at most 5). Any other error, or a
+reference it cannot read, ends the plan with the `blocked` reply, where `${error}`
+is the error. After the last step it answers with the `completed` reply. A step's
+tool also matches an offered tool with a prefix, so `create_entities` finds
+`memory__create_entities`.
+
+Then point the suite at it:
+
+```json
+{ "model": { "script": "model-script.json" } }
+```
+
+`tracedojo test` (in JavaScript or Python) starts the stand-in, sets
+`OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL` to it before your adapter loads, and
+puts the old values back afterwards. It always replaces a base URL already set in
+your shell, so a scripted run never reaches a paid model. It sets
+`OPENAI_API_KEY` and `ANTHROPIC_API_KEY` to a placeholder only where they are
+unset. In code, `context.modelUrl` (Python: `context.model_url`) is its address.
+
+Most clients read those variables, so the agent needs no change. In Python with
+LangChain, `ChatOpenAI()` with no `base_url` picks it up:
+
+```python
+from langchain_openai import ChatOpenAI
+
+llm = ChatOpenAI(model="gpt-4o-mini").bind_tools(my_tools)
+```
+
+In TypeScript, `new OpenAI()` and `new Anthropic()` do the same:
+
+```ts
+import OpenAI from 'openai';
+
+const client = new OpenAI();
+```
+
+It speaks OpenAI Chat Completions, OpenAI Responses and Anthropic Messages, with
+and without streaming.
+
+For a proxy suite, put the script under `model` in `proxy.json` instead of
+`openai` or `anthropic` (they cannot be combined). Model faults still apply
+before the stand-in answers:
+
+```json
+{ "model": { "script": "model-script.json" } }
+```
+
+To run the stand-in on its own, for example while you wire up your agent:
+
+```sh
+npx tracedojo@0.5.1 model-stub --script model-script.json
+```
+
+It prints the two URLs to export and serves until you stop it.
+
+If a trial finishes without calling the stand-in at all, it is inconclusive, not
+passed, because the agent may have used a real model some other way:
+
+> The agent never called the scripted model. Point its model client at OPENAI_BASE_URL or ANTHROPIC_BASE_URL.
+
+The suite fingerprint leaves out `model`, so a scripted report and a live-model
+report of the same suite can be compared. `compare` still gives its normal verdict
+and exit code, and adds: "Baseline and candidate used different models;
+differences may come from the model, not the agent."
+
 ## Test an unmodified agent through the proxy
 
 `tracedojo proxy` tests an agent process as it is, without `context.call`. It sits

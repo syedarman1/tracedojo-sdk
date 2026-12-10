@@ -132,3 +132,28 @@ test('CI summary treats Markdown and HTML in report labels as text', async () =>
   assert.doesNotMatch(summary, /<script>|\[link\]|\n# heading/);
   assert.match(summary, /&#60;script&#62;/);
 });
+
+test('docs explain running without a model key, and the script example parses', async () => {
+  const { parseModelScript } = await import('../packages/sdk/src/model/script.js');
+  const docs = await readFile('docs/WORKFLOWS.md', 'utf8');
+  const section = docs.slice(docs.indexOf('## Run without a model key'));
+  assert.ok(docs.includes('## Run without a model key'));
+  const body = section.slice(0, section.indexOf('\n## ', 5));
+  const scripts = [...body.matchAll(/```json\n([\s\S]*?)```/g)]
+    .map((m) => JSON.parse(m[1]!))
+    .filter((json) => json.schemaVersion === 'model-script/1');
+  assert.equal(scripts.length, 1);
+  parseModelScript(scripts[0]);
+  for (const text of [
+    "Model: scripted stand-in. This tests your agent's code, not a real model's judgment.",
+    'The agent never called the scripted model.',
+    'model-stub --script',
+    'Baseline and candidate used different models',
+    'ChatOpenAI()',
+    'new OpenAI()',
+    '"script": "model-script.json"',
+  ])
+    assert.ok(body.includes(text), text);
+  for (const readme of ['README.md', 'packages/sdk/README.md', 'packages/python/README.md'])
+    assert.ok((await readFile(readme, 'utf8')).includes('without a model key'), readme);
+});

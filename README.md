@@ -103,6 +103,8 @@ Stripe, Google Calendar, Twilio and Postgres also ship fault packs of the errors
 [docs/SIMULATIONS.md](docs/SIMULATIONS.md).
 Or generate a fault matrix from your declared tools: `npx tracedojo matrix`.
 
+No model key yet? Run any suite against a scripted stand-in model, without a model key: see [Run without a model key](https://tracedojo.com/docs#run-without-a-model-key).
+
 ## Test an unmodified agent
 
 `tracedojo proxy` runs your agent process as it is, against its real MCP servers
