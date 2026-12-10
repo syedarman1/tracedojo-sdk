@@ -144,6 +144,15 @@ def test_cli_overrides_base_url_for_a_langchain_agent(tmp_path):
     assert batch["runs"][0]["execution"]["model"]["source"] == "scripted"
 
 
+def test_cli_says_why_a_trial_that_skipped_the_model_is_inconclusive(tmp_path):
+    from tracedojo.model import MODEL_UNUSED
+
+    run = _cli(tmp_path, SCRIPTED, "skip")
+    assert run.returncode == 3, run.stdout + run.stderr
+    assert f"Control attempt 1: inconclusive\n  {MODEL_UNUSED}" in run.stdout
+    assert run.stdout.count(MODEL_UNUSED) == 3
+
+
 def test_cli_missing_script_exits_2_naming_it(tmp_path):
     run = _cli(tmp_path, {**WORKFLOW, "model": {"script": "missing-script.json"}}, "http")
     assert run.returncode == 2

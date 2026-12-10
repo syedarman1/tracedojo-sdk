@@ -13,7 +13,7 @@ export const tools = {
   },
 };
 
-export const mode = { skipModel: false };
+export const mode = { skipModel: process.env.TRACEDOJO_TEST_SKIP_MODEL === '1' };
 
 export function createAgent() {
   return {
