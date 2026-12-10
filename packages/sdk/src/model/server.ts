@@ -44,6 +44,8 @@ export function usedScriptedModel(batch: {
 export function applyModelEnv(model: { url: string }): () => void {
   const values: Record<string, string | undefined> = {
     OPENAI_BASE_URL: `${model.url}/v1`,
+    // LangChain's ChatOpenAI reads OPENAI_API_BASE before OPENAI_BASE_URL.
+    OPENAI_API_BASE: `${model.url}/v1`,
     ANTHROPIC_BASE_URL: model.url,
     OPENAI_API_KEY: process.env.OPENAI_API_KEY ?? PLACEHOLDER_KEY,
     ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY ?? PLACEHOLDER_KEY,

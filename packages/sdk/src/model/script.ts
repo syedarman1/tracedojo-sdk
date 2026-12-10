@@ -204,12 +204,16 @@ export function decideTurn(
       if (error instanceof Unreadable) return blocked(error.message);
       throw error;
     }
+    // A step owns the calls up to its first success, its first non-retryable
+    // error, or its last allowed retry, so a later step can call the same tool.
     let attempts = 0;
-    while (pointer + attempts < calls.length && calls[pointer + attempts]!.name === tool)
+    let outcome: ClassifiedResult | undefined;
+    while (pointer + attempts < calls.length && calls[pointer + attempts]!.name === tool) {
+      outcome = classifyResult(calls[pointer + attempts]!.result ?? { text: '' });
       attempts++;
-    if (attempts === 0) return { kind: 'tool', name: tool, args };
-    const last = calls[pointer + attempts - 1]!;
-    const outcome = classifyResult(last.result ?? { text: '' });
+      if (outcome.ok || !outcome.retryable || attempts > script.retries) break;
+    }
+    if (!outcome) return { kind: 'tool', name: tool, args };
     if (!outcome.ok) {
       if (outcome.retryable && attempts <= script.retries)
         return { kind: 'tool', name: tool, args };

@@ -98,6 +98,7 @@ def test_completed_trial_without_model_calls_is_model_unused():
 
 def test_apply_model_env_overrides_and_restores(monkeypatch):
     monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:9/v1")
+    monkeypatch.setenv("OPENAI_API_BASE", "https://gateway.example/v1")
     monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "mine")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
@@ -107,11 +108,13 @@ def test_apply_model_env_overrides_and_restores(monkeypatch):
 
     restore = apply_model_env(Fake())
     assert os.environ["OPENAI_BASE_URL"] == "http://127.0.0.1:5555/v1"
+    assert os.environ["OPENAI_API_BASE"] == "http://127.0.0.1:5555/v1"
     assert os.environ["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:5555"
     assert os.environ["OPENAI_API_KEY"] == "mine"
     assert os.environ["ANTHROPIC_API_KEY"] == "tracedojo-scripted-model"
     restore()
     assert os.environ["OPENAI_BASE_URL"] == "http://127.0.0.1:9/v1"
+    assert os.environ["OPENAI_API_BASE"] == "https://gateway.example/v1"
     assert "ANTHROPIC_BASE_URL" not in os.environ
     assert "ANTHROPIC_API_KEY" not in os.environ
 
@@ -164,3 +167,37 @@ def test_compare_note_and_unchanged_verdict():
     mixed, same = compare_workflow_batches(a, c), compare_workflow_batches(live(), live())
     assert mixed["status"] == same["status"]
     assert comparison_exit_code(mixed) == comparison_exit_code(same)
+
+
+def test_same_tool_in_two_steps_completes():
+    from tracedojo.model import decide_turn, parse_model_script
+
+    script = parse_model_script({
+        "schemaVersion": "model-script/1",
+        "steps": [{"id": "a", "tool": "add", "args": {"n": 1}}, {"id": "b", "tool": "add", "args": {"n": 2}}],
+        "reply": {"completed": "Added ${steps.a.result} and ${steps.b.result}.", "blocked": "B ${error}"},
+    })
+    assert decide_turn(script, ["add"], [{"name": "add", "args": {}, "result": {"text": '"x"'}}]) == {
+        "kind": "tool", "name": "add", "args": {"n": 2}}
+    history = [
+        {"name": "add", "args": {}, "result": {"text": "TIMEOUT: slow"}},
+        {"name": "add", "args": {}, "result": {"text": '"x"'}},
+        {"name": "add", "args": {}, "result": {"text": '"y"'}},
+    ]
+    assert decide_turn(script, ["add"], history) == {"kind": "text", "text": "Added x and y."}
+
+
+def test_upload_of_scripted_report_rejected_says_upgrade():
+    from tracedojo.errors import TracedojoError
+    from tracedojo.upload import upload_workflow_reports
+
+    batch, _ = scripted()
+
+    def reject(url, headers, body, timeout):
+        return 400, b""
+
+    with pytest.raises(TracedojoError, match="does not support scripted-model reports yet"):
+        upload_workflow_reports(
+            batch, url="https://tracedojo.com", project="11111111-1111-4111-8111-111111111111",
+            token="td_upload_" + "a" * 64, send=reject,
+        )

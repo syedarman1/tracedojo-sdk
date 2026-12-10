@@ -202,3 +202,27 @@ test('shared parity fixtures match the JS engine', async () => {
     assert.deepEqual(decideTurn(script, fixture.offeredTools, fixture.history), fixture.expected, file);
   }
 });
+
+test('two consecutive steps that call the same tool each get one call', () => {
+  const script = parseModelScript({
+    schemaVersion: 'model-script/1',
+    steps: [
+      { id: 'a', tool: 'add', args: { n: 1 } },
+      { id: 'b', tool: 'add', args: { n: 2 } },
+    ],
+    reply: { completed: 'Added ${steps.a.result} and ${steps.b.result}.', blocked: 'B ${error}' },
+  });
+  assert.deepEqual(decideTurn(script, ['add'], [{ name: 'add', args: { n: 1 }, result: { text: '"x"' } }]), {
+    kind: 'tool',
+    name: 'add',
+    args: { n: 2 },
+  });
+  assert.deepEqual(
+    decideTurn(script, ['add'], [
+      { name: 'add', args: { n: 1 }, result: { text: 'TIMEOUT: slow' } },
+      { name: 'add', args: { n: 1 }, result: { text: '"x"' } },
+      { name: 'add', args: { n: 2 }, result: { text: '"y"' } },
+    ]),
+    { kind: 'text', text: 'Added x and y.' },
+  );
+});

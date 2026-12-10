@@ -232,13 +232,17 @@ def decide_turn(
             args = _render(step["args"], results)
         except _Unreadable as unreadable:
             return blocked(str(unreadable))
+        # A step owns the calls up to its first success, its first non-retryable
+        # error, or its last allowed retry, so a later step can call the same tool.
         attempts = 0
+        outcome: dict[str, Any] | None = None
         while pointer + attempts < len(calls) and calls[pointer + attempts]["name"] == tool:
+            outcome = classify_result(calls[pointer + attempts].get("result") or {"text": ""})
             attempts += 1
-        if attempts == 0:
+            if outcome["ok"] or not outcome["retryable"] or attempts > script["retries"]:
+                break
+        if outcome is None:
             return {"kind": "tool", "name": tool, "args": args}
-        last = calls[pointer + attempts - 1]
-        outcome = classify_result(last.get("result") or {"text": ""})
         if not outcome["ok"]:
             if outcome["retryable"] and attempts <= script["retries"]:
                 return {"kind": "tool", "name": tool, "args": args}

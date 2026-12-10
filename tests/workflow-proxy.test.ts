@@ -629,3 +629,28 @@ test('a proxy trial that never calls the model is model_unused', async () => {
     await s.cleanup();
   }
 });
+
+test('a proxy agent that handles a model fault without reaching the stand-in is not model_unused', async () => {
+  const s = await setup(
+    [{ id: 'down', title: 'Model down', fault: { type: 'server_error', target: 'model', status: 529, repeat: 10 } }],
+    { scripted: true, agentEnv: { MODEL_RETRIES: '0' } },
+  );
+  try {
+    const batch = await s.run();
+    assert.equal(batch.runs[0]!.fault.triggered, true);
+    assert.notEqual(batch.runs[0]!.issue, 'model_unused');
+    assert.equal(batch.runs[0]!.completion?.status, 'blocked');
+  } finally {
+    await s.cleanup();
+  }
+});
+
+test('the proxy points OPENAI_API_BASE at itself too', async () => {
+  const s = await setup([writeFault('timeout_after')], { scripted: true, agentEnv: { ECHO_ENV: 'OPENAI_API_BASE' } });
+  try {
+    const batch = await s.run();
+    assert.match(String(batch.baseline.completion?.output?.env ?? ''), /^http:\/\/127\.0\.0\.1:\d+\/openai\/v1$/);
+  } finally {
+    await s.cleanup();
+  }
+});

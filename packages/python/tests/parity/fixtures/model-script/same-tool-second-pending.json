@@ -1,0 +1,45 @@
+{
+  "script": {
+    "schemaVersion": "model-script/1",
+    "steps": [
+      {
+        "id": "a",
+        "tool": "add",
+        "args": {
+          "n": 1
+        }
+      },
+      {
+        "id": "b",
+        "tool": "add",
+        "args": {
+          "n": 2
+        }
+      }
+    ],
+    "reply": {
+      "completed": "Done.",
+      "blocked": "B ${error}"
+    }
+  },
+  "offeredTools": [
+    "add"
+  ],
+  "history": [
+    {
+      "name": "add",
+      "args": {},
+      "result": {
+        "text": "\"x\""
+      }
+    }
+  ],
+  "sha256": "571584aa0c862e0f366a2b3332f8c21f094a4be309c5c8e3b66d5941bba7c8d3",
+  "expected": {
+    "kind": "tool",
+    "name": "add",
+    "args": {
+      "n": 2
+    }
+  }
+}

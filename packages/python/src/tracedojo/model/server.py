@@ -116,6 +116,8 @@ def apply_model_env(model: ScriptedModel) -> Callable[[], None]:
     """Point model SDKs at the stand-in; placeholder keys only where unset. Returns a restore function."""
     values = {
         "OPENAI_BASE_URL": f"{model.url}/v1",
+        # LangChain's ChatOpenAI reads OPENAI_API_BASE before OPENAI_BASE_URL.
+        "OPENAI_API_BASE": f"{model.url}/v1",
         "ANTHROPIC_BASE_URL": model.url,
         "OPENAI_API_KEY": os.environ.get("OPENAI_API_KEY", PLACEHOLDER_KEY),
         "ANTHROPIC_API_KEY": os.environ.get("ANTHROPIC_API_KEY", PLACEHOLDER_KEY),

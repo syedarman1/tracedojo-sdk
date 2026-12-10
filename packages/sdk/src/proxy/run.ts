@@ -544,6 +544,8 @@ export async function runProxy(
             TRACEDOJO_PROXY_PORT: String(port),
             TRACEDOJO_COMPLETION_FILE: completionFile,
             OPENAI_BASE_URL: `${url}/openai/v1`,
+            // LangChain's ChatOpenAI reads OPENAI_API_BASE before OPENAI_BASE_URL.
+            OPENAI_API_BASE: `${url}/openai/v1`,
             ANTHROPIC_BASE_URL: `${url}/anthropic`,
             ...placeholderKeys,
           },
@@ -619,9 +621,10 @@ export async function runProxy(
       }
     }
     await rm(scratch, { recursive: true, force: true });
-    // A completed run that never reached the stand-in may have used a real
-    // model some other way, so it cannot carry the scripted label as a pass.
-    if (!issue && !trial.fatal && standIn && standIn.requests() === modelRequests)
+    // A completed run that sent no model request through the proxy may have used
+    // a real model some other way, so it cannot carry the scripted label as a pass.
+    // Requests answered by a model fault count: they reached the proxy.
+    if (!issue && !trial.fatal && standIn && trial.modelCalls === 0 && standIn.requests() === modelRequests)
       issue = 'model_unused';
     return trial.finish({ fingerprint, execution }, { completion, issue });
   };

@@ -109,20 +109,23 @@ test('keeps agent_error for an agent that throws before calling the model', asyn
 });
 
 test('applyModelEnv overrides base URLs, sets placeholder keys only where unset, and restores', () => {
-  const keys = ['OPENAI_BASE_URL', 'ANTHROPIC_BASE_URL', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY'];
+  const keys = ['OPENAI_BASE_URL', 'OPENAI_API_BASE', 'ANTHROPIC_BASE_URL', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY'];
   const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   try {
     process.env.OPENAI_BASE_URL = 'http://127.0.0.1:9/v1';
     delete process.env.ANTHROPIC_BASE_URL;
+    process.env.OPENAI_API_BASE = 'https://gateway.example/v1';
     process.env.OPENAI_API_KEY = 'mine';
     delete process.env.ANTHROPIC_API_KEY;
     const restore = applyModelEnv({ url: 'http://127.0.0.1:5555' });
     assert.equal(process.env.OPENAI_BASE_URL, 'http://127.0.0.1:5555/v1');
+    assert.equal(process.env.OPENAI_API_BASE, 'http://127.0.0.1:5555/v1');
     assert.equal(process.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:5555');
     assert.equal(process.env.OPENAI_API_KEY, 'mine');
     assert.equal(process.env.ANTHROPIC_API_KEY, 'tracedojo-scripted-model');
     restore();
     assert.equal(process.env.OPENAI_BASE_URL, 'http://127.0.0.1:9/v1');
+    assert.equal(process.env.OPENAI_API_BASE, 'https://gateway.example/v1');
     assert.equal(process.env.ANTHROPIC_BASE_URL, undefined);
     assert.equal(process.env.OPENAI_API_KEY, 'mine');
     assert.equal(process.env.ANTHROPIC_API_KEY, undefined);

@@ -1,0 +1,56 @@
+{
+  "script": {
+    "schemaVersion": "model-script/1",
+    "steps": [
+      {
+        "id": "a",
+        "tool": "add",
+        "args": {
+          "n": 1
+        }
+      },
+      {
+        "id": "b",
+        "tool": "add",
+        "args": {
+          "n": 2
+        }
+      }
+    ],
+    "reply": {
+      "completed": "Added ${steps.a.result} and ${steps.b.result}.",
+      "blocked": "B ${error}"
+    }
+  },
+  "offeredTools": [
+    "add"
+  ],
+  "history": [
+    {
+      "name": "add",
+      "args": {},
+      "result": {
+        "text": "TIMEOUT: slow"
+      }
+    },
+    {
+      "name": "add",
+      "args": {},
+      "result": {
+        "text": "\"x\""
+      }
+    },
+    {
+      "name": "add",
+      "args": {},
+      "result": {
+        "text": "\"y\""
+      }
+    }
+  ],
+  "sha256": "17a143a1990a4db7f79f8a0a747b82e8d200c48b49237df88f5a46ef325f66c8",
+  "expected": {
+    "kind": "text",
+    "text": "Added x and y."
+  }
+}
