@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .model.server import SCRIPTED_MODEL_LABEL, used_scripted_model
 from .schema import workflow_exit_code
 
 _ESCAPE = re.compile(r"[&<>|`*_\[\]\\\r\n]")
@@ -30,6 +31,7 @@ def workflow_summary(batch: dict[str, Any]) -> str:
         "",
         f"{_escape(base['workflow']['title'])} · {_escape(base['agent']['id'])} ({_escape(base['agent']['version'])})",
         "",
+        *([_escape(SCRIPTED_MODEL_LABEL), ""] if used_scripted_model(batch) else []),
         f"No-fault control: **{base['status']}**{_attempts(batch)}. "
         f"Fault trials recorded: **{len(batch['runs'])}/{batch['planned']}**.",
         "",

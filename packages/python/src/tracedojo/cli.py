@@ -25,7 +25,13 @@ from ._json import bounded_json, dumps, loads
 from .compare import compare_workflow_batches, comparison_exit_code, comparison_summary
 from .demo import run_demo
 from .errors import TracedojoError
-from .model import load_model_script, start_scripted_model
+from .model import (
+    SCRIPTED_MODEL_LABEL,
+    apply_model_env,
+    load_model_script,
+    start_scripted_model,
+    used_scripted_model,
+)
 from .privacy import sanitize_batch
 from .runner import run_workflow
 from .schema import is_commit_sha, parse_workflow, workflow_exit_code
@@ -185,17 +191,31 @@ async def _test(values: argparse.Namespace) -> int:
     saved = False
     cancel = Signal()
     _install_cancel(cancel)
+    model = None
+    restore_env = None
     try:
         if summary_path:
             summary_fd = _reserve(summary_path)
+        if "model" in workflow:
+            script_path = Path(config).resolve().parent / workflow["model"]["script"]
+            try:
+                model = start_scripted_model(load_model_script(str(script_path)))
+            except ValueError as error:
+                raise TracedojoError(str(error)) from None
+            # Before the adapter loads: model clients often read their base URL when built.
+            restore_env = apply_model_env(model)
         adapter = load_adapter(adapter_path)
         batch = sanitize_batch(
-            await run_workflow(workflow, adapter, trials=trials, signal=cancel, commit_sha=values.commit)
+            await run_workflow(
+                workflow, adapter, trials=trials, signal=cancel, commit_sha=values.commit, model=model
+            )
         )
         _write(output, dumps(batch, 2) + "\n")
         saved = True
         if summary_fd is not None:
             _write(summary_fd, workflow_summary(batch))
+        if used_scripted_model(batch):
+            print(SCRIPTED_MODEL_LABEL)
         failed_controls = batch.get("failedControls", [])
         for i, run in enumerate(failed_controls, 1):
             print(f"Control attempt {i}: {run['status']}")
@@ -224,6 +244,10 @@ async def _test(values: argparse.Namespace) -> int:
         return workflow_exit_code(batch)
     finally:
         _remove_cancel()
+        if restore_env:
+            restore_env()
+        if model:
+            model.close()
         os.close(output)
         if summary_fd is not None:
             os.close(summary_fd)

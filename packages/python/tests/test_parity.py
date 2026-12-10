@@ -560,3 +560,35 @@ def test_text_checks_match_javascript() -> None:
     assert dumps(python, 2) == dumps(javascript, 2)
     assert [r["passed"] for r in python] == [True, False, True, False, True, True, True, False]
     assert python[1]["detail"] == 'The text at /messages includes "has been processed", which it should not.'
+
+
+def test_scripted_model_reports_match_across_sdks(tmp_path):
+    """A scripted Python report and a scripted JS report for the same suite agree."""
+    scripted_dir = Path(__file__).parent / "scripted"
+    spec = importlib.util.spec_from_file_location("parity_scripted_adapter", scripted_dir / "adapter.py")
+    adapter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(adapter)
+    from tracedojo.model import load_model_script, start_scripted_model
+
+    workflow = loads((scripted_dir / "workflow-scripted.json").read_text("utf-8"))
+    model = start_scripted_model(load_model_script(str(scripted_dir / "model-script.json")))
+    try:
+        python = run_workflow_sync(workflow, adapter, model=model)
+    finally:
+        model.close()
+    # JS accepts the Python batch and renders the same summary and comparison.
+    assert js({"op": "validate-batch", "values": [python]})[0]["ok"]
+    assert workflow_summary(python) == js({"op": "summary", "value": python})["summary"]
+    js_fixtures = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "scripted-model"
+    run = subprocess.run(
+        [NODE, str(SDK / "dist" / "cli.js"), "test", "--config", str(js_fixtures / "workflow-scripted.json"),
+         "--adapter", str(js_fixtures / "adapter.mjs"), "--out", str(tmp_path / "js.json")],
+        capture_output=True, text=True, timeout=120, check=False,
+    )
+    assert run.returncode == 0, run.stderr
+    javascript = loads((tmp_path / "js.json").read_text("utf-8"))
+    assert javascript["baseline"]["suiteFingerprint"] == python["baseline"]["suiteFingerprint"]
+    assert javascript["baseline"]["execution"]["model"] == python["baseline"]["execution"]["model"]
+    assert list(javascript["baseline"]["execution"]) == list(python["baseline"]["execution"])
+    both = js({"op": "compare", "pairs": [[javascript, python]]})[0]
+    assert compare_workflow_batches(javascript, python) == both["result"]

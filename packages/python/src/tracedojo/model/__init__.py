@@ -11,6 +11,7 @@ from .server import (
     apply_model_env,
     load_model_script,
     start_scripted_model,
+    used_scripted_model,
 )
 
 __all__ = [
@@ -27,5 +28,6 @@ __all__ = [
     "read_request",
     "script_sha256",
     "start_scripted_model",
+    "used_scripted_model",
     "write_response",
 ]

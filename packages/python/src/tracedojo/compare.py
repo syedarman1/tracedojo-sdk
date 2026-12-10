@@ -59,8 +59,29 @@ def _complete(batch: dict[str, Any]) -> bool:
     )
 
 
+MODEL_NOTE = "Baseline and candidate used different models; differences may come from the model, not the agent."
+
+
+def _model_key(batch: Any) -> Any:
+    try:
+        execution = parse_batch(batch)["baseline"].get("execution") or {}
+    except Exception:  # noqa: BLE001 - an unparseable side is reported by the comparison itself
+        return None
+    return (execution.get("model") or {}).get("scriptSha256", "live")
+
+
 def compare_workflow_batches(base_input: Any, candidate_input: Any) -> dict[str, Any]:
     """Pass ``None`` for a missing report; a missing side is incomparable, never a pass."""
+    result = _compare(base_input, candidate_input)
+    if result["status"] == "incomparable":
+        return result
+    # The note never changes the verdict: a model swap is worth knowing, not a regression.
+    if _model_key(base_input) != _model_key(candidate_input):
+        return {**result, "reason": f"{result['reason']} {MODEL_NOTE}"}
+    return result
+
+
+def _compare(base_input: Any, candidate_input: Any) -> dict[str, Any]:
     if base_input is None or candidate_input is None:
         return incomplete_comparison(
             "A baseline or candidate report is missing. Run both before gating regressions."

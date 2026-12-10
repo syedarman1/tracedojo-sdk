@@ -26,6 +26,12 @@ PLACEHOLDER_KEY = "tracedojo-scripted-model"
 _MAX_BODY = 8 * 1024 * 1024
 
 
+def used_scripted_model(batch: dict[str, Any]) -> bool:
+    """True when any report in the batch ran against the scripted stand-in."""
+    reports = [batch["baseline"], *batch.get("runs", []), *batch.get("failedControls", [])]
+    return any("model" in (report.get("execution") or {}) for report in reports)
+
+
 def load_model_script(path: str) -> dict[str, Any]:
     """Read and validate a model-script/1 file. Errors name the file."""
     file = Path(path)
