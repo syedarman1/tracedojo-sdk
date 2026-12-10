@@ -18,8 +18,10 @@
     "test:npx-install": "node scripts/test-npx-install.mjs"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "0.131.0",
     "@langchain/core": "1.2.20",
     "@types/node": "22.20.7",
+    "openai": "7.15.0",
     "tsx": "4.23.15",
     "typescript": "6.0.3"
   },
