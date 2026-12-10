@@ -35,7 +35,13 @@ import { writeFaultMatrix, testFaultMatrix } from "./matrix-cli.js";
 import type { MatrixOptions } from "./matrix.js";
 import { serveMcp } from "./mcp/server.js";
 import { sdkVersion } from "./version.js";
-import { loadModelScript, startScriptedModel, withScriptedModel } from "./model/server.js";
+import {
+  loadModelScript,
+  SCRIPTED_MODEL_LABEL,
+  startScriptedModel,
+  usedScriptedModel,
+  withScriptedModel,
+} from "./model/server.js";
 import { explainFailures } from "./mcp/explain.js";
 import { connectStdio, DEFAULT_PROXY_PORT, runProxy } from "./proxy/run.js";
 import {
@@ -702,6 +708,7 @@ function existingOutput(path: string | undefined) {
 
 /** Prints each trial with the checks that failed, starting with the control. */
 function printBatch(batch: WorkflowBatch, destination: string) {
+  if (usedScriptedModel(batch)) console.log(SCRIPTED_MODEL_LABEL);
   for (const [i, run] of (batch.failedControls ?? []).entries()) {
     console.log(`Control attempt ${i + 1}: ${run.status}`);
     for (const check of run.assertions.filter((c) => !c.passed))

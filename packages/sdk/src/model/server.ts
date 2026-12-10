@@ -25,6 +25,17 @@ export const SCRIPTED_MODEL_LABEL =
   "Model: scripted stand-in. This tests your agent's code, not a real model's judgment.";
 const PLACEHOLDER_KEY = 'tracedojo-scripted-model';
 
+/** True when any report in the batch ran against the scripted stand-in. */
+export function usedScriptedModel(batch: {
+  baseline: { execution?: { model?: unknown } };
+  runs: { execution?: { model?: unknown } }[];
+  failedControls?: { execution?: { model?: unknown } }[];
+}): boolean {
+  return [batch.baseline, ...batch.runs, ...(batch.failedControls ?? [])].some(
+    (report) => report.execution?.model !== undefined,
+  );
+}
+
 /**
  * Point model SDKs at the stand-in: base URLs always (a URL already set in the
  * shell would otherwise bill a real model under a scripted label), placeholder
