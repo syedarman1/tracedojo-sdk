@@ -1,0 +1,26 @@
+{
+  "script": {
+    "schemaVersion": "model-script/1",
+    "steps": [
+      {
+        "id": "make",
+        "tool": "create",
+        "args": {}
+      }
+    ],
+    "reply": {
+      "completed": "Done.",
+      "blocked": "Blocked: ${error}"
+    }
+  },
+  "offeredTools": [
+    "a__create",
+    "b.create"
+  ],
+  "history": [],
+  "sha256": "aba8642b8c50e688f8067e5dbe05bb173856a8a3b3e1b1c069ee4799e7e1f1e6",
+  "expected": {
+    "kind": "text",
+    "text": "Tool create matches several offered tools: a__create, b.create."
+  }
+}

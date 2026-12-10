@@ -185,3 +185,20 @@ test('waits on an unanswered call by repeating nothing and keeps a single refere
     { kind: 'tool', name: 'cancel_ticket', args: { n: 7, s: 'id 7' } },
   );
 });
+
+test('shared parity fixtures match the JS engine', async () => {
+  const { readdir, readFile } = await import('node:fs/promises');
+  const dir = 'packages/python/tests/parity/fixtures/model-script';
+  const files = (await readdir(dir)).filter((file) => file.endsWith('.json'));
+  assert.ok(files.length >= 20);
+  for (const file of files) {
+    const fixture = JSON.parse(await readFile(`${dir}/${file}`, 'utf8'));
+    if (fixture.invalid) {
+      assert.throws(() => parseModelScript(fixture.script), undefined, file);
+      continue;
+    }
+    const script = parseModelScript(fixture.script);
+    assert.equal(scriptSha256(script), fixture.sha256, file);
+    assert.deepEqual(decideTurn(script, fixture.offeredTools, fixture.history), fixture.expected, file);
+  }
+});

@@ -1,0 +1,11 @@
+{
+  "script": {
+    "schemaVersion": "model-script/1",
+    "steps": [],
+    "reply": {
+      "completed": "Done. Cancelled ${steps.cancel.result.data.status}.",
+      "blocked": "I could not finish: ${error}."
+    }
+  },
+  "invalid": true
+}

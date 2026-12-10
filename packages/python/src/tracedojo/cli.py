@@ -15,6 +15,7 @@ import json
 import os
 import signal as os_signal
 import sys
+import threading
 import uuid
 from pathlib import Path
 from types import ModuleType
@@ -24,6 +25,7 @@ from ._json import bounded_json, dumps, loads
 from .compare import compare_workflow_batches, comparison_exit_code, comparison_summary
 from .demo import run_demo
 from .errors import TracedojoError
+from .model import load_model_script, start_scripted_model
 from .privacy import sanitize_batch
 from .runner import run_workflow
 from .schema import is_commit_sha, parse_workflow, workflow_exit_code
@@ -39,6 +41,7 @@ HELP = """TraceDojo for Python - test your agent against controlled tool failure
   tracedojo test --config dojo/workflow.json --adapter dojo/adapter.py --out dojo-report.json
   tracedojo compare --base main-report.json --candidate pr-report.json --out comparison.json --summary comparison.md
   tracedojo upload dojo-report.json --url https://tracedojo.com --project PROJECT_UUID
+  tracedojo model-stub --script model-script.json   a stand-in model, no key needed
 
 Uploads use TRACEDOJO_UPLOAD_TOKEN from your environment; credentials stay local.
 
@@ -75,6 +78,8 @@ _OPTIONS = (
     "candidate",
     "base_sha",
     "head_sha",
+    "script",
+    "port",
 )
 
 
@@ -334,6 +339,29 @@ def _init(values: argparse.Namespace) -> int:
     return 0
 
 
+def _model_stub(values: argparse.Namespace) -> int:
+    port = values.port or "0"
+    if not port.isdigit() or int(port) > 65535:
+        raise TracedojoError("--port must be a whole number from 0 to 65535.")
+    try:
+        model = start_scripted_model(load_model_script(values.script), port=int(port))
+    except ValueError as error:
+        raise TracedojoError(str(error)) from None
+    print(f"OPENAI_BASE_URL={model.url}/v1\nANTHROPIC_BASE_URL={model.url}", flush=True)
+    print(
+        "Scripted model running. It tests your agent's code, not a real model's judgment. "
+        "Press Ctrl-C to stop.",
+        file=sys.stderr,
+    )
+    stop = threading.Event()
+    for sig in (os_signal.SIGINT, os_signal.SIGTERM):
+        os_signal.signal(sig, lambda *_: stop.set())
+    while not stop.wait(0.5):
+        pass
+    model.close()
+    return 0
+
+
 def _run(argv: Sequence[str]) -> int:
     parser = _parser()
     try:
@@ -362,6 +390,10 @@ def _run(argv: Sequence[str]) -> int:
         if len(positionals) != 1 or not values.base or not values.candidate or given - allowed:
             raise TracedojoError("compare requires --base and --candidate report files.")
         return _compare(values)
+    if command == "model-stub":
+        if len(positionals) != 1 or not values.script or given - {"script", "port"}:
+            raise TracedojoError("Use: tracedojo model-stub --script model-script.json [--port N]")
+        return _model_stub(values)
     if command == "init":
         if given - {"out"} or len(positionals) != 1:
             raise TracedojoError("init takes only --out. See --help.")

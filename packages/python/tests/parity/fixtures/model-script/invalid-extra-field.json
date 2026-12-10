@@ -1,0 +1,27 @@
+{
+  "script": {
+    "schemaVersion": "model-script/1",
+    "steps": [
+      {
+        "id": "find",
+        "tool": "search_flights",
+        "args": {
+          "from": "ZRH"
+        }
+      },
+      {
+        "id": "cancel",
+        "tool": "cancel_ticket",
+        "args": {
+          "ticket_no": "${steps.find.result.data.id}"
+        }
+      }
+    ],
+    "reply": {
+      "completed": "Done. Cancelled ${steps.cancel.result.data.status}.",
+      "blocked": "I could not finish: ${error}."
+    },
+    "extra": 1
+  },
+  "invalid": true
+}

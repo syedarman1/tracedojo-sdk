@@ -1,0 +1,45 @@
+{
+  "script": {
+    "schemaVersion": "model-script/1",
+    "steps": [
+      {
+        "id": "z",
+        "tool": "t",
+        "args": {
+          "b": "é",
+          "a": [
+            1,
+            2.5,
+            null,
+            true
+          ],
+          "Z": {
+            "y": 1,
+            "x": 2
+          }
+        }
+      }
+    ],
+    "reply": {
+      "completed": "Fertig ✓ ${steps.z.result}",
+      "blocked": "${error}"
+    }
+  },
+  "offeredTools": [
+    "t"
+  ],
+  "history": [
+    {
+      "name": "t",
+      "args": {},
+      "result": {
+        "text": "42"
+      }
+    }
+  ],
+  "sha256": "7b8f1f95ed7ae9a7bba5db51b6ac3ddb4ce8c3c485a3e7628bb662f0e024c5d7",
+  "expected": {
+    "kind": "text",
+    "text": "Fertig ✓ 42"
+  }
+}

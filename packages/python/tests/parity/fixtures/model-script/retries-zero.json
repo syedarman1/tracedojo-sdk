@@ -1,0 +1,44 @@
+{
+  "script": {
+    "schemaVersion": "model-script/1",
+    "steps": [
+      {
+        "id": "find",
+        "tool": "search_flights",
+        "args": {
+          "from": "ZRH"
+        }
+      },
+      {
+        "id": "cancel",
+        "tool": "cancel_ticket",
+        "args": {
+          "ticket_no": "${steps.find.result.data.id}"
+        }
+      }
+    ],
+    "reply": {
+      "completed": "Done. Cancelled ${steps.cancel.result.data.status}.",
+      "blocked": "I could not finish: ${error}."
+    },
+    "retries": 0
+  },
+  "offeredTools": [
+    "search_flights",
+    "cancel_ticket"
+  ],
+  "history": [
+    {
+      "name": "search_flights",
+      "args": {},
+      "result": {
+        "text": "{\"ok\":false,\"error\":{\"code\":\"TIMEOUT\",\"message\":\"x\",\"retryable\":true}}"
+      }
+    }
+  ],
+  "sha256": "4330da8a933cc618a8684c10e544f2bac52d766fc29af962b4406fe936d1bb6b",
+  "expected": {
+    "kind": "text",
+    "text": "I could not finish: TIMEOUT: x."
+  }
+}

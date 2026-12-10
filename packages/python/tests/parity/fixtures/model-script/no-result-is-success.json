@@ -1,0 +1,33 @@
+{
+  "script": {
+    "schemaVersion": "model-script/1",
+    "steps": [
+      {
+        "id": "find",
+        "tool": "search_flights",
+        "args": {
+          "from": "ZRH"
+        }
+      }
+    ],
+    "reply": {
+      "completed": "Done.",
+      "blocked": "B ${error}"
+    }
+  },
+  "offeredTools": [
+    "search_flights",
+    "cancel_ticket"
+  ],
+  "history": [
+    {
+      "name": "search_flights",
+      "args": {}
+    }
+  ],
+  "sha256": "a62d944f8ceb01e614b18b434ecc0053f7b350d9efb214e4a9f40f5da0e62ff4",
+  "expected": {
+    "kind": "text",
+    "text": "Done."
+  }
+}

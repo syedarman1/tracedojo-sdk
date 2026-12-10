@@ -1,0 +1,34 @@
+{
+  "script": {
+    "schemaVersion": "model-script/1",
+    "steps": [
+      {
+        "id": "find",
+        "tool": "search_flights",
+        "args": {
+          "from": "ZRH"
+        }
+      },
+      {
+        "id": "cancel",
+        "tool": "cancel_ticket",
+        "args": {
+          "ticket_no": "${steps.find.result.data.id}"
+        }
+      }
+    ],
+    "reply": {
+      "completed": "Done. Cancelled ${steps.cancel.result.data.status}.",
+      "blocked": "I could not finish: ${error}."
+    }
+  },
+  "offeredTools": [
+    "other"
+  ],
+  "history": [],
+  "sha256": "6b3945250f67afd44646f163fdb73a8ed82b107e48a624a48bc2bac08c02b6b9",
+  "expected": {
+    "kind": "text",
+    "text": "The scripted model needs tool search_flights, but the agent did not offer it. Offered: other."
+  }
+}
