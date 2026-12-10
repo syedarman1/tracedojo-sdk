@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import {
   runWorkflow,
+  type Workflow,
   type WorkflowAdapter,
   type WorkflowBatch,
   type WorkflowReport,
@@ -34,7 +35,7 @@ import { writeFaultMatrix, testFaultMatrix } from "./matrix-cli.js";
 import type { MatrixOptions } from "./matrix.js";
 import { serveMcp } from "./mcp/server.js";
 import { sdkVersion } from "./version.js";
-import { loadModelScript, startScriptedModel } from "./model/server.js";
+import { loadModelScript, startScriptedModel, withScriptedModel } from "./model/server.js";
 import { explainFailures } from "./mcp/explain.js";
 import { connectStdio, DEFAULT_PROXY_PORT, runProxy } from "./proxy/run.js";
 import {
@@ -270,6 +271,7 @@ async function main() {
           Number(values.trials ?? 1),
           controller.signal,
           values.commit,
+          dirname(resolve(positionals[1]!)),
         );
         for (const suite of result.suites)
           console.log(`${suite.tool}: ${suite.status}`);
@@ -560,7 +562,7 @@ async function main() {
     );
     return;
   }
-  let workflow;
+  let workflow: Workflow | undefined;
   let proxyConfig: unknown;
   const trials = Number(values.trials ?? 1);
   if (command === "proxy") {
@@ -644,19 +646,24 @@ async function main() {
       process.exitCode = workflowExitCode(batch);
       return;
     }
-    let adapter: WorkflowAdapter;
-    try {
-      adapter = await import(pathToFileURL(resolve(values.adapter!)).href);
-    } catch {
-      throw new Error(
-        "Could not load the adapter. Check its syntax and installed dependencies.",
-      );
-    }
+    // The environment points at the stand-in before the adapter loads, because
+    // model clients often read their base URL when they are constructed.
     const batch = sanitizeWorkflowBatch(
-      await runWorkflow(workflow, adapter, {
-        trials,
-        signal: controller.signal,
-        commitSha: values.commit,
+      await withScriptedModel(workflow!, dirname(resolve(values.config!)), async (model) => {
+        let adapter: WorkflowAdapter;
+        try {
+          adapter = await import(pathToFileURL(resolve(values.adapter!)).href);
+        } catch {
+          throw new Error(
+            "Could not load the adapter. Check its syntax and installed dependencies.",
+          );
+        }
+        return runWorkflow(workflow!, adapter, {
+          trials,
+          signal: controller.signal,
+          commitSha: values.commit,
+          ...(model ? { model } : {}),
+        });
       }),
     );
     await output.writeFile(JSON.stringify(batch, null, 2) + "\n");

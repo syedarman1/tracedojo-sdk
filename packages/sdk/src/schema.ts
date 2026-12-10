@@ -350,6 +350,16 @@ export function scenarioCheckIssue(
   return null;
 }
 
+export const scriptedModelConfigSchema = z.strictObject({
+  script: z.string().trim().min(1).max(500),
+});
+
+/** Suite fingerprints leave out the model, so switching to the stand-in keeps baselines comparable. */
+export function withoutModel<T extends { model?: unknown }>(config: T): Omit<T, 'model'> {
+  const { model: _model, ...rest } = config;
+  return rest;
+}
+
 export const workflowSchema = z
   .strictObject({
     schemaVersion: z.literal('workflow/1'),
@@ -358,6 +368,8 @@ export const workflowSchema = z
     task: z.string().trim().min(1).max(10000),
     initialState: object,
     clock: virtualClockSchema.optional(),
+    /** A scripted stand-in model, so the suite runs without a model key. Path is relative to this file. */
+    model: scriptedModelConfigSchema.optional(),
     checks,
     scenarios: z
       .array(
@@ -709,8 +721,15 @@ export function evaluateChecks(
 }
 
 export const commitShaSchema = z.string().regex(/^[a-f0-9]{40}$/);
+/** Present only on reports produced with the scripted stand-in model. */
+export const executionModelSchema = z.strictObject({
+  source: z.literal('scripted'),
+  scriptSha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
+
 export const executionSchema = z.strictObject({
   id: z.uuid(),
+  model: executionModelSchema.optional(),
   commitSha: commitShaSchema.optional(),
   trialsPerScenario: z.number().int().min(1).max(20),
   scenarioIds: z
@@ -768,6 +787,7 @@ export const workflowReportSchema = z
         'initialization',
         'clock_limit',
         'clock_contract',
+        'model_unused',
       ])
       .optional(),
     fault: z.strictObject({
