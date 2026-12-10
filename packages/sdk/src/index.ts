@@ -27,6 +27,8 @@ import {
   runControl,
 } from './schema.js';
 export * from './schema.js';
+export * from './model/script.js';
+export * from './model/server.js';
 import { TrialClock, type WorkflowClock } from './clock.js';
 export type { WorkflowClock } from './clock.js';
 

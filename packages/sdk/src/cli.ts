@@ -34,6 +34,7 @@ import { writeFaultMatrix, testFaultMatrix } from "./matrix-cli.js";
 import type { MatrixOptions } from "./matrix.js";
 import { serveMcp } from "./mcp/server.js";
 import { sdkVersion } from "./version.js";
+import { loadModelScript, startScriptedModel } from "./model/server.js";
 import { explainFailures } from "./mcp/explain.js";
 import { connectStdio, DEFAULT_PROXY_PORT, runProxy } from "./proxy/run.js";
 import {
@@ -46,6 +47,7 @@ const help = `TraceDojo — test your agent against controlled tool failures
 
   tracedojo demo
   tracedojo explain report.json                       # what failed, what the agent saw, what changed
+  tracedojo model-stub --script model-script.json      # a stand-in model, no key needed
   tracedojo init --out dojo --ci
   tracedojo templates
   tracedojo init --template refunds --out dojo
@@ -188,6 +190,7 @@ async function main() {
       commit: { type: "string" },
       port: { type: "string" },
       scenarios: { type: "string" },
+      script: { type: "string" },
       "out-dir": { type: "string" },
       format: { type: "string" },
       dojo: { type: "string" },
@@ -311,6 +314,26 @@ async function main() {
     console.log(
       `Saved the prove-the-fix skill to ${relative(process.cwd(), destination)}.`,
     );
+    return;
+  }
+  if (command === "model-stub") {
+    if (
+      positionals.length !== 1 ||
+      !values.script ||
+      Object.keys(values).some((key) => !["script", "port"].includes(key))
+    )
+      throw new Error("Use: tracedojo model-stub --script model-script.json [--port N]");
+    const port = values.port === undefined ? 0 : Number(values.port);
+    if (!Number.isInteger(port) || port < 0 || port > 65535)
+      throw new Error("--port must be a whole number from 0 to 65535.");
+    const model = await startScriptedModel(await loadModelScript(resolve(values.script)), { port });
+    console.log(`OPENAI_BASE_URL=${model.url}/v1\nANTHROPIC_BASE_URL=${model.url}`);
+    console.error("Scripted model running. It tests your agent's code, not a real model's judgment. Press Ctrl-C to stop.");
+    await new Promise<void>((done) => {
+      process.once("SIGINT", done);
+      process.once("SIGTERM", done);
+    });
+    await model.close();
     return;
   }
   if (command === "mcp") {
