@@ -93,7 +93,14 @@ export function classifyResult(result: { text: string; isError?: boolean }): Cla
     parsed = JSON.parse(result.text);
     isJson = true;
   } catch {
-    // Plain text.
+    // Plain text, unless it starts like JSON: then it was cut off or garbled.
+    if (/^\s*[[{]/.test(result.text))
+      return {
+        ok: false,
+        code: 'MALFORMED',
+        message: 'The tool result is not valid JSON',
+        retryable: true,
+      };
   }
   if (
     isJson &&
