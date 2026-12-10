@@ -246,9 +246,10 @@ Write the plan next to `workflow.json`, as `model-script.json`:
 The stand-in calls each step's tool in order, with its arguments. A later step
 can use an earlier result, such as `${steps.book.result.data.id}`; a value that is
 only a reference keeps its JSON type. A tool result with `ok: false`, or MCP text
-like `TIMEOUT: ...`, counts as an error. `TIMEOUT`, `UNAVAILABLE`, `RATE_LIMITED`,
-`SERVICE_UNAVAILABLE` and `INTERNAL` (and any error marked `retryable: true`) are
-retried up to `retries` times (default 1, at most 5). Any other error, or a
+like `TIMEOUT: ...`, counts as an error, and so does a result that starts like JSON
+but is cut off (`MALFORMED`). `TIMEOUT`, `UNAVAILABLE`, `RATE_LIMITED`,
+`SERVICE_UNAVAILABLE`, `INTERNAL` and `MALFORMED` (and any error marked
+`retryable: true`) are retried up to `retries` times (default 1, at most 5). Any other error, or a
 reference it cannot read, ends the plan with the `blocked` reply, where `${error}`
 is the error. After the last step it answers with the `completed` reply. A step's
 tool also matches an offered tool with a prefix, so `create_entities` finds
@@ -261,7 +262,7 @@ Then point the suite at it:
 ```
 
 `tracedojo test` (in JavaScript or Python) starts the stand-in, sets
-`OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL` to it before your adapter loads, and
+`OPENAI_BASE_URL`, `OPENAI_API_BASE` and `ANTHROPIC_BASE_URL` to it before your adapter loads, and
 puts the old values back afterwards. It always replaces a base URL already set in
 your shell, so a scripted run never reaches a paid model. It sets
 `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` to a placeholder only where they are
@@ -304,7 +305,8 @@ npx tracedojo@0.5.1 model-stub --script model-script.json
 It prints the two URLs to export and serves until you stop it.
 
 If a trial finishes without calling the stand-in at all, it is inconclusive, not
-passed, because the agent may have used a real model some other way:
+passed, because the agent may have used a real model some other way. `tracedojo
+test` prints why under the trial:
 
 > The agent never called the scripted model. Point its model client at OPENAI_BASE_URL or ANTHROPIC_BASE_URL.
 
