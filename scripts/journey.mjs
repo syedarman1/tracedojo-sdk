@@ -60,6 +60,12 @@ const KNOWN_FAILURES = {
       'First-visit walkthrough 2026-12-11, finding 7 (Low): Python `tracedojo --version` exits 2',
     detail: 'Both CLIs should print a version and exit 0.',
   },
+  'versions-aligned': {
+    finding:
+      'Release decision 2026-12-11: from 0.8.0 on, @tracedojo/sdk, the tracedojo CLI and Python tracedojo share one version',
+    detail:
+      'Known only while every package is still below 0.8.0; the release PR that sets them to 0.8.0 makes this strict.',
+  },
 };
 
 const failures = [];
@@ -178,7 +184,13 @@ async function packageVersions() {
   );
   const python = /^version\s*=\s*"([^"]+)"/m.exec(pyproject)?.[1];
   assert.ok(python, 'packages/python/pyproject.toml has no version');
+  const init = await readFile(
+    join(repository, 'packages/python/src/tracedojo/__init__.py'),
+    'utf8',
+  );
+  const pythonDunder = /^__version__\s*=\s*["']([^"']+)["']/m.exec(init)?.[1];
   return {
+    pythonDunder,
     '@tracedojo/sdk': sdk.version,
     tracedojo: launcher.version,
     'tracedojo (PyPI)': python,
@@ -341,6 +353,30 @@ async function docsChecks(clis, versions) {
       versions['@tracedojo/sdk'],
       `packages/npx depends on @tracedojo/sdk ${versions.launcherSdkDependency}, but the SDK is ${versions['@tracedojo/sdk']}.`,
     );
+  });
+
+  await check('every package shares one version number', async () => {
+    const values = {
+      'packages/sdk/package.json version': versions['@tracedojo/sdk'],
+      'packages/npx/package.json version': versions.tracedojo,
+      'packages/npx/package.json @tracedojo/sdk dependency': versions.launcherSdkDependency,
+      'packages/python/pyproject.toml version': versions['tracedojo (PyPI)'],
+      'packages/python/src/tracedojo/__init__.py __version__': versions.pythonDunder,
+    };
+    if (new Set(Object.values(values)).size === 1) return;
+    const listing = Object.entries(values)
+      .map(([where, version]) => `  ${where}: ${version}`)
+      .join('\n');
+    // The shared numbering starts at 0.8.0. Before any package reaches it, the
+    // split is the known pre-release state; from then on it is a hard failure.
+    const preDecision = Object.values(values).every(
+      (v) => typeof v === 'string' && /^0\.[0-7]\./.test(v),
+    );
+    if (preDecision) {
+      knownFailure('versions-aligned', `Package versions differ:\n${listing}`);
+      return;
+    }
+    assert.fail(`All packages must share one version number:\n${listing}`);
   });
   return docs;
 }

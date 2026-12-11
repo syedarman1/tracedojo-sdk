@@ -26,7 +26,9 @@ What it does, in `scripts/journey.mjs`:
    and `packages/python/README.md`. Every `tracedojo <subcommand>` must exist in
    the CLI it is shown for, JavaScript or Python, and every `tracedojo@X` and
    `@tracedojo/sdk@X` pin must match the current `package.json` versions. A
-   failure names the doc, the line, and the missing command.
+   failure names the doc, the line, and the missing command. All packages must
+   share one version number: `packages/sdk`, `packages/npx` and its exact
+   `@tracedojo/sdk` dependency, and Python's `pyproject.toml` and `__version__`.
 3. **Checks the claims about Python.** Where the docs list what the Python CLI has,
    it must have it. Where they say Python has the same commands or flags as the
    JavaScript CLI, Python must cover the newcomer commands (`demo`, `init`, `test`,
