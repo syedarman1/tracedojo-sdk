@@ -40,26 +40,10 @@ const strict = process.env.JOURNEY_STRICT === '1';
 const keep = process.env.JOURNEY_KEEP === '1';
 const started = Date.now();
 
-// Each known failure names the finding it belongs to. Remove an entry once its
-// fix has merged; until then its assertions are reported but do not fail the run.
+// Each known failure names the finding or decision it belongs to. Its assertions
+// are reported but do not fail the run. An entry that no check hits is stale and
+// fails the run, so each one goes strict the moment its fix lands: remove it then.
 const KNOWN_FAILURES = {
-  'python-explain': {
-    finding:
-      'First-visit walkthrough 2026-12-11, finding 1 (High): Python has no `explain`',
-    detail:
-      'The docs promise the same commands as the JavaScript CLI and an explain step after demo.',
-  },
-  'python-demo-sign-in': {
-    finding:
-      'First-visit walkthrough 2026-12-11, finding 1 (High): the Python demo sends users to sign in',
-    detail:
-      'Until Python has `explain`, its demo still points at the signed-in dashboard.',
-  },
-  'python-version': {
-    finding:
-      'First-visit walkthrough 2026-12-11, finding 7 (Low): Python `tracedojo --version` exits 2',
-    detail: 'Both CLIs should print a version and exit 0.',
-  },
   'versions-aligned': {
     finding:
       'Release decision 2026-12-11: from 0.8.0 on, @tracedojo/sdk, the tracedojo CLI and Python tracedojo share one version',
@@ -330,10 +314,7 @@ async function docsChecks(clis, versions) {
           `${command.doc}:${command.line}: \`tracedojo ${command.subcommand}\` is shown for the ${clis[command.language].label} CLI, which has no such command.\n    ${command.text}`,
         );
       }
-    const known = missing.filter((m) => /Python CLI.*`tracedojo explain`/.test(m));
-    const real = missing.filter((m) => !known.includes(m));
-    for (const m of known) knownFailure('python-explain', m);
-    assert.equal(real.length, 0, real.join('\n'));
+    assert.equal(missing.length, 0, missing.join('\n'));
   });
 
   await check('every version pin in the docs matches the packages', async () => {
@@ -409,16 +390,10 @@ async function claimChecks(clis, docs) {
     const missing = [];
     for (const command of NEWCOMER_COMMANDS)
       if (!(await hasSubcommand(clis.python, command))) missing.push(command);
-    for (const command of missing.filter((m) => m === 'explain'))
-      knownFailure(
-        'python-explain',
-        `${where}: "${same[0].text}", but the Python CLI has no \`${command}\`.`,
-      );
-    const real = missing.filter((m) => m !== 'explain');
     assert.equal(
-      real.length,
+      missing.length,
       0,
-      `${where}: the docs say the Python CLI matches the JavaScript CLI, but Python has no ${real.map((m) => `\`${m}\``).join(', ')}.`,
+      `${where}: "${same[0].text}", but Python has no ${missing.map((m) => `\`${m}\``).join(', ')}.`,
     );
   });
 }
@@ -473,26 +448,18 @@ async function journey(c, versions, demoLines) {
     assert.equal(after.batch.runs[0].status, 'passed');
   });
 
-  const explainExists = await hasSubcommand(c, 'explain');
   await check(`${c.label}: demo points at \`explain\`, not a sign-in`, async () => {
-    const pointsAtExplain = /tracedojo explain \S*before\.json/.test(demoOutput);
+    const pointsAtExplain = /tracedojo(?:@[\w.-]+)? explain \S*before\.json/.test(demoOutput);
     const signIn = /sign[- ]?in/i.test(demoOutput);
-    if (python && !explainExists) {
-      if (signIn || !pointsAtExplain)
-        knownFailure('python-demo-sign-in', `${c.label} demo says "sign-in required" instead of pointing at \`tracedojo explain\`.`);
-      return;
-    }
     assert.ok(!signIn, `demo tells a newcomer to sign in; the docs say no account is needed.\n${demoOutput}`);
     assert.ok(pointsAtExplain, `demo does not point at \`tracedojo explain …/before.json\`.\n${demoOutput}`);
+    for (const [, pin] of demoOutput.matchAll(/tracedojo@([\w.-]+)/g))
+      assert.equal(pin, versions.tracedojo, `demo prints tracedojo@${pin}, but the CLI is ${versions.tracedojo}.`);
   });
 
   await check(`${c.label}: \`tracedojo explain\` reads the demo reports`, async () => {
-    if (python && !explainExists) {
-      knownFailure('python-explain', `${c.label} \`tracedojo explain before.json\` is "Unknown command".`);
-      return;
-    }
     assert.ok(demoDir, 'demo did not run');
-    const shown = /tracedojo explain (\S*before\.json)/.exec(demoOutput)?.[1];
+    const shown = /tracedojo(?:@[\w.-]+)? explain (\S*before\.json)/.exec(demoOutput)?.[1];
     const target = shown ?? relative(project, join(demoDir, 'before.json'));
     const before = await cli(c, ['explain', target], project, 0);
     for (const heading of ['Failed checks:', 'What the agent saw:', 'What changed:'])
@@ -575,10 +542,6 @@ async function journey(c, versions, demoLines) {
   await check(`${c.label}: \`tracedojo --version\` prints the version and exits 0`, async () => {
     const expected = python ? versions['tracedojo (PyPI)'] : versions['@tracedojo/sdk'];
     const result = await run(c.command, [...c.prefix, '--version'], { cwd: project });
-    if (python && result.code === 2 && /unsupported arguments|unrecognized arguments/i.test(result.output)) {
-      knownFailure('python-version', `${c.label} \`tracedojo --version\` exits 2: "Unsupported arguments".`);
-      return;
-    }
     assert.equal(result.code, 0, `--version exited ${result.code}\n${result.output}`);
     assert.ok(result.output.includes(expected), `--version printed "${result.output.trim()}", expected ${expected}`);
   });
@@ -617,6 +580,20 @@ async function main() {
     const demoLines = await documentedDemoLines();
     await journey(clisRef.js, versions, demoLines);
     await journey(clisRef.python, versions, demoLines);
+
+    log('\nKnown failures');
+    await check('every KNOWN_FAILURES entry is still needed', async () => {
+      if (strict) return; // strict mode already failed every known failure
+      const hit = new Set(knownHits.map((h) => h.id));
+      const stale = Object.entries(KNOWN_FAILURES).filter(([id]) => !hit.has(id));
+      assert.equal(
+        stale.length,
+        0,
+        stale
+          .map(([id, k]) => `KNOWN_FAILURES['${id}'] was not hit this run: it is fixed (${k.finding}). Remove the entry from scripts/journey.mjs so its checks are strict.`)
+          .join('\n'),
+      );
+    });
   } catch (error) {
     failures.push({ name: 'setup', error });
     log(`  FAIL  setup\n${indent(error.stack ?? error.message)}`);
