@@ -60,3 +60,26 @@ jobs:
         env:
           TRACEDOJO_REQUIRE_PARITY: "1"
         run: python -m pytest
+  # What a newcomer is told must match what the packed packages do. Packs the npm
+  # packages and the Python wheel, installs them into empty folders, checks every
+  # command and version pin in the newcomer docs, and runs demo → explain → init →
+  # test → break → restore → compare → --version for both CLIs. Run locally with
+  # `npm run journey`.
+  journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # Dev dependencies are needed only to build the SDK for npm pack.
+      - run: npm ci --ignore-scripts
+      - run: npm run journey
