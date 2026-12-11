@@ -555,12 +555,9 @@ async function main() {
     console.log(
       "Both no-fault controls passed. Scripted example; no model calls.",
     );
-    // Run through the `tracedojo` npx wrapper, pin to that version. Run from a
-    // project install, plain `npx tracedojo` already finds that same copy.
-    const launcher = (globalThis as Record<symbol, unknown>)[
-      Symbol.for("tracedojo.launcher")
-    ];
-    const npx = `npx ${typeof launcher === "string" ? launcher : "tracedojo"}`;
+    // `npx tracedojo@X` runs this SDK's own bin, not the wrapper, so pin to this
+    // version. The wrapper and the SDK always share it (the journey gate checks).
+    const npx = `npx tracedojo@${sdkVersion}`;
     const shown = (name: string) =>
       relative(process.cwd(), join(directory, name)) || join(directory, name);
     console.log(

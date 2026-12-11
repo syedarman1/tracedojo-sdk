@@ -311,6 +311,16 @@ async function docsChecks(clis, versions) {
     assert.equal(missing.length, 0, missing.join('\n'));
   });
 
+  await check('every shown `npx tracedojo` is pinned or follows an SDK install', async () => {
+    const loose = [];
+    for (const { unpinned } of docs)
+      for (const u of unpinned)
+        loose.push(
+          `${u.doc}:${u.line}: unpinned \`npx tracedojo\` with no \`npm install @tracedojo/sdk\` in the same block. Pin it (\`npx tracedojo@${versions.tracedojo}\`) or install the SDK first.\n    ${u.text}`,
+        );
+    assert.equal(loose.length, 0, loose.join('\n'));
+  });
+
   await check('every version pin in the docs matches the packages', async () => {
     const wrong = [];
     for (const { pins } of docs)
@@ -447,6 +457,11 @@ async function journey(c, versions, demoLines) {
     const signIn = /sign[- ]?in/i.test(demoOutput);
     assert.ok(!signIn, `demo tells a newcomer to sign in; the docs say no account is needed.\n${demoOutput}`);
     assert.ok(pointsAtExplain, `demo does not point at \`tracedojo explain …/before.json\`.\n${demoOutput}`);
+    if (c.label === 'JavaScript')
+      assert.ok(
+        new RegExp(`npx tracedojo@${versions.tracedojo.replace(/\./g, '\\.')} explain`).test(demoOutput),
+        `JavaScript demo should print a pinned \`npx tracedojo@${versions.tracedojo} explain\`.\n${demoOutput}`,
+      );
     for (const [, pin] of demoOutput.matchAll(/tracedojo@([\w.-]+)/g))
       assert.equal(pin, versions.tracedojo, `demo prints tracedojo@${pin}, but the CLI is ${versions.tracedojo}.`);
   });

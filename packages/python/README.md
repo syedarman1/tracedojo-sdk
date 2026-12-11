@@ -42,7 +42,7 @@ tracedojo explain .tracedojo/demo-<id>/before.json
 their expected and actual values, the faults TraceDojo injected (which the agent
 never sees), what the agent saw, and what changed, including whether the agent
 received the result of each committed write. It prints the same text as
-`npx tracedojo explain` for the same report. `tracedojo --version` prints the
+`npx tracedojo@0.8.1 explain` for the same report. `tracedojo --version` prints the
 installed version.
 
 ## Test your agent
@@ -108,8 +108,10 @@ to `dojo/` (or `--out <folder>`):
 tracedojo init
 ```
 
-`init` templates, the service simulations, `matrix`, and `proxy` are in the
-JavaScript SDK only for now.
+`init` has two starters: `booking` (the default) and `scripted-model`
+(`tracedojo init --template scripted-model`, an OpenAI-client agent that needs
+no key). The service simulations, `matrix`, and `proxy` are in the JavaScript
+SDK only for now.
 
 Or from Python:
 

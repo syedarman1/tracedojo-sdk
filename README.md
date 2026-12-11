@@ -18,7 +18,7 @@ actually changed in your application's state, not what the agent claimed.
 No API key, no account. Node.js 22.23.1 or later.
 
 ```sh
-npx tracedojo@0.8.0 demo
+npx tracedojo@0.8.1 demo
 ```
 
 ```text
@@ -35,7 +35,8 @@ The Python SDK lives in [`packages/python`](packages/python). It reads the same
 dashboard, `compare`, and the CI gate accept reports from either language. It is
 on PyPI: `pip install tracedojo`, then run `tracedojo demo`. Python 3.10 or later,
 with a LangGraph adapter (`pip install "tracedojo[langgraph]"`). The Python CLI has
-`demo`, `init`, `test`, `compare`, and `upload`; `init` templates, the service
+`demo`, `explain`, `init`, `test`, `compare`, `model-stub`, and `upload`. Its
+`init` has two starters, booking (the default) and scripted-model; the service
 simulations, `matrix`, and `proxy` are JavaScript only for now.
 
 ## What it catches
@@ -90,7 +91,7 @@ inconclusive, not as passes.
 Then:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.8.0
+npm install --save-dev --save-exact @tracedojo/sdk@0.8.1
 npx tracedojo init            # starter adapter + workflow
 npx tracedojo test --trials 3
 ```
@@ -117,7 +118,7 @@ Reports work with `compare`, the CI gate, and the dashboard. See
 ## Gate pull requests
 
 ```sh
-npx tracedojo init --ci
+npx tracedojo@0.8.1 init --ci
 ```
 
 Generates a GitHub workflow that runs the suite on every PR, compares it against
@@ -129,8 +130,8 @@ also available.
 ## Use with Claude Code or Cursor
 
 ```sh
-claude mcp add tracedojo -- npx -y tracedojo@0.8.0 mcp
-npx tracedojo@0.8.0 skill
+claude mcp add tracedojo -- npx -y tracedojo@0.8.1 mcp
+npx tracedojo@0.8.1 skill
 ```
 
 `tracedojo mcp` gives a coding agent five tools for the suite in the current
@@ -144,8 +145,8 @@ See the [setup guide](docs/WORKFLOWS.md#use-with-claude-code-or-cursor).
 ## Start from a production trace
 
 ```sh
-npx tracedojo replay trace.json                    # does the trace play back?
-npx tracedojo import trace.json --out imported-dojo
+npx tracedojo@0.8.1 replay trace.json              # does the trace play back?
+npx tracedojo@0.8.1 import trace.json --out imported-dojo
 ```
 
 Reads LangSmith exports, OpenTelemetry traces (OTLP JSON with GenAI or
