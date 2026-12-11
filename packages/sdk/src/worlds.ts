@@ -171,8 +171,20 @@ export const simulationWorlds = simulationIds.map((id) => {
   return { id, title: `${spec.title}: ${spec.workflow.title}` };
 });
 
+/** Starters whose agent calls a model client, run against the scripted stand-in model. */
+export const modelWorlds = [
+  {
+    id: "scripted-model",
+    title: "OpenAI-client agent, no key: scripted stand-in model",
+  },
+];
+
 /** Every id `init --template` accepts. */
-export const templateWorlds = [...starterWorlds, ...simulationWorlds];
+export const templateWorlds = [
+  ...starterWorlds,
+  ...modelWorlds,
+  ...simulationWorlds,
+];
 
 function simulationFiles(id: string, faultPack = false): Record<string, string> {
   const sim = loadSimulation(id);
@@ -465,6 +477,20 @@ export async function worldFiles(
     for (const name of ["workflow.json", "adapter.mjs", "README.md"])
       files[name] = await readFile(
         new URL(`../templates/faults/${id}/${name}`, import.meta.url),
+        "utf8",
+      );
+    return files;
+  }
+  if (modelWorlds.some((world) => world.id === id)) {
+    const files: Record<string, string> = {};
+    for (const name of [
+      "workflow.json",
+      "model-script.json",
+      "adapter.mjs",
+      "README.md",
+    ])
+      files[name] = await readFile(
+        new URL(`../templates/${id}/${name}`, import.meta.url),
         "utf8",
       );
     return files;

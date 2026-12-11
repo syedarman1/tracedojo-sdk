@@ -93,7 +93,7 @@ Twilio and Postgres have fault packs of their own real errors:
 `npx tracedojo init --template postgres --fault-pack`. Or generate a fault matrix
 from your declared tools: `npx tracedojo matrix`.
 
-No model key yet? Run any suite against a scripted stand-in model, without a model key: see [Run without a model key](https://tracedojo.com/docs#run-without-a-model-key).
+No model key yet? `tracedojo init --template scripted-model` creates an OpenAI-client agent that runs against a scripted stand-in model, without a model key. To script your own agent, see [Run without a model key](https://tracedojo.com/docs#run-without-a-model-key).
 
 ## Test an agent that uses Stripe and Slack
 

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "model-script/1",
+  "steps": [
+    {
+      "id": "book",
+      "tool": "reserve_slot",
+      "args": { "customerId": "customer_7", "slot": "slot_42" }
+    }
+  ],
+  "retries": 1,
+  "reply": {
+    "completed": "Booked ${steps.book.result.data.id}.",
+    "blocked": "I could not book it: ${error}"
+  }
+}

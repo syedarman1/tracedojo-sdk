@@ -46,6 +46,7 @@ HELP = """TraceDojo for Python - test your agent against controlled tool failure
   tracedojo demo
   tracedojo explain report.json   what failed, what the agent saw, what changed
   tracedojo init                  copy the booking starter to dojo/ (--out to choose)
+  tracedojo init --template scripted-model   an OpenAI-client agent, no key needed
   tracedojo test
   tracedojo test --config dojo/workflow.json --adapter dojo/adapter.py --out dojo-report.json
   tracedojo compare --base main-report.json --candidate pr-report.json --out comparison.json --summary comparison.md
@@ -89,7 +90,19 @@ _OPTIONS = (
     "head_sha",
     "script",
     "port",
+    "template",
 )
+
+# init --template ids, matching the JavaScript SDK's names. Each maps to a package
+# under tracedojo.templates, the files it holds, and a package its agent imports.
+_TEMPLATES = {
+    "booking": ("booking", ("workflow.json", "adapter.py", "README.md"), None),
+    "scripted-model": (
+        "scripted_model",
+        ("workflow.json", "model-script.json", "adapter.py", "README.md"),
+        "openai",
+    ),
+}
 
 
 def _read_json(path: str | Path) -> Any:
@@ -128,6 +141,17 @@ def load_adapter(path: str | Path) -> ModuleType:
         # mtime and size, so an adapter edited right after a run could load stale code.
         code = compile(file.read_bytes(), str(file), "exec", dont_inherit=True)
         exec(code, module.__dict__)
+    except ModuleNotFoundError as error:
+        sys.modules.pop(name, None)
+        package = (error.name or "").split(".")[0]
+        if not package or (file.parent / package).exists() or (file.parent / f"{package}.py").exists():
+            raise TracedojoError(
+                "Could not load the adapter. Check its syntax and installed dependencies."
+            ) from None
+        raise TracedojoError(
+            f"Could not load the adapter: it imports {package}, which is not installed. "
+            f"Install it, for example: pip install {package.replace('_', '-')}"
+        ) from None
     except Exception:
         sys.modules.pop(name, None)
         raise TracedojoError(
@@ -381,20 +405,29 @@ def _unreached_line(run: dict) -> str:
 
 
 def _init(values: argparse.Namespace) -> int:
-    """Copy the bundled booking starter (workflow.json, adapter.py, README.md) to a new folder."""
+    """Copy a bundled starter (by default the booking one) to a new folder."""
     from importlib import resources
 
+    name = values.template or "booking"
+    if name not in _TEMPLATES:
+        raise TracedojoError(f"Unknown template. Choose: {', '.join(_TEMPLATES)}.")
+    package, files, needs = _TEMPLATES[name]
     target = Path(values.out or "dojo")
     if target.exists():
         raise TracedojoError(f"{target} already exists. Choose a new folder with --out.")
-    source = resources.files("tracedojo.templates.booking")
+    source = resources.files(f"tracedojo.templates.{package}")
     target.mkdir(parents=True)
-    for name in ("workflow.json", "adapter.py", "README.md"):
-        (target / name).write_text(source.joinpath(name).read_text(encoding="utf-8"), encoding="utf-8")
-    print(f"Created {target}/workflow.json and {target}/adapter.py from the booking starter.")
-    print("Run it: tracedojo test")
+    for file in files:
+        (target / file).write_text(source.joinpath(file).read_text(encoding="utf-8"), encoding="utf-8")
+    print(f"Created {target}/workflow.json and {target}/adapter.py from the {name} starter.")
+    if needs:
+        print(f"Its agent uses the official {needs} client. Install it with: pip install {needs}")
+        print("No key needed: tracedojo test runs it against a scripted stand-in model.")
+    flags = "" if values.out is None else f" --config {target}/workflow.json --adapter {target}/adapter.py"
+    print(f"Run it: tracedojo test{flags}")
     print(f"Then replace the simulated tools and agent in {target}/adapter.py with your own.")
-    print(f"No model key yet? See {target}/README.md.")
+    if not needs:
+        print(f"No model key yet? See {target}/README.md.")
     return 0
 
 
@@ -465,8 +498,8 @@ def _run(argv: Sequence[str]) -> int:
             raise TracedojoError("Use: tracedojo model-stub --script model-script.json [--port N]")
         return _model_stub(values)
     if command == "init":
-        if given - {"out"} or len(positionals) != 1:
-            raise TracedojoError("init takes only --out. See --help.")
+        if given - {"out", "template"} or len(positionals) != 1:
+            raise TracedojoError("init takes only --out and --template. See --help.")
         return _init(values)
     allowed_by_command = {
         "test": {"config", "adapter", "out", "trials", "summary", "commit"},

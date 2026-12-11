@@ -229,6 +229,43 @@ It is not a replacement for testing with your real model. It tells you whether
 your code handles a timeout, a lost confirmation or a revoked permission, not
 whether your model would choose the right tool.
 
+### Start from the scripted-model starter
+
+To see it work before you write anything, create the starter. Its agent is a
+normal tool-calling loop on the official OpenAI client, with no key.
+
+In JavaScript, from your repository with the SDK installed:
+
+```sh
+npm install openai
+npx tracedojo init --template scripted-model --out dojo
+npx --no-install tracedojo test --config dojo/workflow.json --adapter dojo/adapter.mjs
+```
+
+In Python:
+
+```sh
+pip install tracedojo openai
+tracedojo init --template scripted-model --out dojo
+tracedojo test --config dojo/workflow.json --adapter dojo/adapter.py
+```
+
+Every scenario passes. The agent adds an idempotency key to each booking, so a
+retry after a lost confirmation finds the first booking. To watch a check fail,
+give it a new key on every call. In `dojo/adapter.mjs`, change
+
+```javascript
+const operationKey = `book-${args.customerId}-${args.slot}`;
+```
+
+to `const operationKey = crypto.randomUUID();` (in `dojo/adapter.py`,
+`operation_key = str(uuid.uuid4())`). The test exits 1: the stand-in retried after
+the lost confirmation and the agent booked a second meeting, so "Exactly one
+booking" fails. Put the stable key back to pass. The starter's README explains
+each file.
+
+### Write your own plan
+
 Write the plan next to `workflow.json`, as `model-script.json`:
 
 ```json

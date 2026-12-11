@@ -3,7 +3,14 @@
 
 import { mkdir, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { worldFiles } from './worlds.js';
+import { modelWorlds, worldFiles } from './worlds.js';
+
+/** The npm package a model-client starter's agent imports, if any. */
+export function modelStarterNeeds(template: string | undefined) {
+  return modelWorlds.some((world) => world.id === template)
+    ? 'openai'
+    : undefined;
+}
 
 export async function createStarter(
   directory: string,
@@ -13,6 +20,9 @@ export async function createStarter(
   faultPack = false,
 ) {
   const files = await worldFiles(template, { faultPack });
+  const usesOpenAI = modelStarterNeeds(template) === 'openai';
+  if (usesOpenAI && virtualTime)
+    throw new Error(`--virtual-time does not work with the ${template} template.`);
   const { version } = JSON.parse(
     await readFile(new URL('../package.json', import.meta.url), 'utf8'),
   ) as { version: string };
@@ -20,15 +30,19 @@ export async function createStarter(
     '# Install the SDK first\n\n' +
     'Running `npx tracedojo init` creates files but does not install a project dependency. ' +
     'From your repository root, run `npm init -y` only if you do not already have a package.json, then:\n\n' +
-    `\`\`\`sh\nnpm install --save-dev --save-exact @tracedojo/sdk@${version}\n\`\`\`\n\n` +
+    `\`\`\`sh\nnpm install --save-dev --save-exact @tracedojo/sdk@${version}\n${usesOpenAI ? 'npm install openai\n' : ''}\`\`\`\n\n` +
+    (usesOpenAI
+      ? 'This starter\'s agent uses the official `openai` npm client, so it needs the `openai` package too. It needs no key.\n\n'
+      : '') +
     'The test commands below use that local installation. Commit package.json and package-lock.json for reproducible CI.\n\n' +
     files['README.md'];
   if (ci) {
     files['README.md'] +=
       '\n## First CI run\n\nThe generated push filter uses `main`. Change it in `.github/workflows/tracedojo.yml` if your default branch differs. The first adoption PR can report an incomplete comparison because no baseline exists yet. Merge the generated workflows and comment script to the default branch, then verify its baseline run succeeds before requiring `agent-checks` in branch protection. Subsequent PRs need a report for their exact base commit; rerun that base workflow if its artifact is missing or expired.\n';
   }
-  files['README.md'] +=
-    '\n## No model key yet\n\nYou can run this suite without a model key: add `"model": { "script": "model-script.json" }` to workflow.json and write a scripted plan. See https://tracedojo.com/docs#run-without-a-model-key.\n';
+  if (!usesOpenAI)
+    files['README.md'] +=
+      '\n## No model key yet\n\nTo see an OpenAI-client agent run with no key, try `npx tracedojo init --template scripted-model --out dojo-scripted`. You can run this suite without a model key too: add `"model": { "script": "model-script.json" }` to workflow.json and write a scripted plan. See https://tracedojo.com/docs#run-without-a-model-key.\n';
   files['README.md'] +=
     '\n## View your reports\n\nAt https://tracedojo.com, sign in, create a project, and open Workflows → Preview report to inspect JSON in your browser. Preview does not save it. To save reports, create an upload token in project settings and follow the upload instructions in https://tracedojo.com/docs#inspect-and-save-reports. Never commit upload tokens or private reports.\n';
   if (virtualTime) {
