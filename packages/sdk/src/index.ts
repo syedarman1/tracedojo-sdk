@@ -269,8 +269,7 @@ async function trial(
                 visibility: 'evaluator',
                 tool,
                 callId,
-                detail:
-                  'Committed in the simulated tool. Hidden from the agent.',
+                detail: 'Committed in the simulated tool.',
                 payload: { before: state, after: draft },
               });
               state = structuredClone(draft);

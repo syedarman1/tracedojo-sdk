@@ -456,7 +456,7 @@ class _Trial:
                         "visibility": "evaluator",
                         "tool": tool,
                         "callId": call_id,
-                        "detail": "Committed in the simulated tool. Hidden from the agent.",
+                        "detail": "Committed in the simulated tool.",
                         "payload": {"before": self.state, "after": draft},
                     }
                 )

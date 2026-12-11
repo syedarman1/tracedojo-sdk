@@ -16,6 +16,7 @@ const { compareWorkflowBatches, comparisonSummary } = await import(new URL('comp
 const { parseWorkflowReports } = await import(new URL('reports.js', dist).href);
 const { sanitizeJson, sanitizeWorkflowBatch } = await import(new URL('privacy.js', dist).href);
 const { workflowSummary } = await import(new URL('summary.js', dist).href);
+const { explainFailures } = await import(new URL('mcp/explain.js', dist).href);
 
 // A stand-in for OpenAI's streaming chat API, as in tests/workflow-proxy.test.ts.
 async function fakeModel() {
@@ -145,6 +146,9 @@ switch (request.op) {
     break;
   case 'summary':
     response = { summary: workflowSummary(request.value), exitCode: sdk.workflowExitCode(request.value) };
+    break;
+  case 'explain':
+    response = request.values.map(([batch, scenario]) => attempt(() => explainFailures(batch, scenario ?? undefined)));
     break;
   case 'evaluate':
     response = sdk.evaluateChecks(request.definitions, request.initial, request.final, request.completion ?? undefined, request.events);

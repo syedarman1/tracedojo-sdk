@@ -191,3 +191,29 @@ def test_a_failed_control_names_its_failing_checks(tmp_path: Path):
     result = cli("test", "--out", "report.json", cwd=tmp_path)
     assert result.returncode == 3, result.stdout + result.stderr
     assert "Control attempt 3: failed\n  Exactly one booking: expected 2, observed 1." in result.stdout
+
+
+def test_version_prints_the_package_version(tmp_path: Path):
+    import tracedojo
+
+    for flag in ("--version", "-v"):
+        result = cli(flag, cwd=tmp_path)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == f"tracedojo {tracedojo.__version__}"
+
+
+def test_demo_points_to_explain_and_explain_needs_no_account(tmp_path: Path):
+    demo = cli("demo", "--out", "demo", cwd=tmp_path)
+    assert demo.returncode == 0, demo.stderr
+    assert "sign-in required" not in demo.stdout
+    assert "tracedojo explain demo/before.json" in demo.stdout
+    assert "tracedojo explain demo/after.json" in demo.stdout
+    before = cli("explain", "demo/before.json", cwd=tmp_path)
+    assert before.returncode == 0, before.stderr
+    assert "Failed checks:" in before.stdout and "What changed:" in before.stdout
+    assert "The agent received this result." in before.stdout
+    after = cli("explain", "demo/after.json", cwd=tmp_path)
+    assert after.returncode == 0, after.stderr
+    assert after.stdout.startswith("All ") and after.stdout.strip().endswith("runs passed.")
+    assert cli("explain", cwd=tmp_path).returncode == 2
+    assert cli("explain", "demo/before.json", "--out", "x", cwd=tmp_path).returncode == 2
