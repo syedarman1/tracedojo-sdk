@@ -5,7 +5,7 @@
 import { parseArgs } from "node:util";
 import { mkdir, mkdtemp, open, readFile, rm, stat, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import {
@@ -242,6 +242,14 @@ async function main() {
       const destination = resolve(
         values.out ?? `.tracedojo/matrices/${randomUUID()}.json`,
       );
+      // test-matrix reads a suite's script path against the matrix file's folder,
+      // so rewrite it from the config's folder to wherever the matrix is written.
+      const script = (input as { model?: { script?: unknown } }).model?.script;
+      if (typeof script === "string" && !isAbsolute(script))
+        (input as { model: { script: string } }).model.script = relative(
+          dirname(destination),
+          resolve(dirname(resolve(values.config ?? "dojo/workflow.json")), script),
+        );
       const matrix = await writeFaultMatrix(input, adapter, destination, {
         ...(values.tools !== undefined
           ? { tools: values.tools.split(",").map((tool) => tool.trim()) }
