@@ -44,12 +44,6 @@ const started = Date.now();
 // are reported but do not fail the run. An entry that no check hits is stale and
 // fails the run, so each one goes strict the moment its fix lands: remove it then.
 const KNOWN_FAILURES = {
-  'versions-aligned': {
-    finding:
-      'Release decision 2026-12-11: from 0.8.0 on, @tracedojo/sdk, the tracedojo CLI and Python tracedojo share one version',
-    detail:
-      'Known only while every package is still below 0.8.0; the release PR that sets them to 0.8.0 makes this strict.',
-  },
 };
 
 const failures = [];
