@@ -51,7 +51,7 @@ The Python SDK runs the same `workflow.json` files and writes the same reports.
 Its adapter is a `.py` module that defines `tools` and `create_agent`; agents are
 `async def run(self, context)` and await `context.call(...)`.
 
-The Python CLI has `demo`, `init`, `test`, `compare`, and `upload`, with the same
+The Python CLI has `demo`, `init`, `test`, `compare`, `upload`, and `model-stub`, with the same
 flags and exit codes as the JavaScript CLI. Its `init` creates the booking starter:
 
 ```sh
@@ -199,7 +199,8 @@ Replace the starter's scripted decision loop with your model-backed agent inside
 conversation state fresh for every trial. Supply your own simulated tool behavior
 and independent outcome checks; recorded outputs are not correctness guarantees.
 Model requests use your provider account and may incur charges. Start with one
-control and one fault, inspect the resulting evidence, then expand the suite.
+control and one fault, inspect the resulting evidence, then expand the suite. No
+key yet, or testing in CI? See [Run without a model key](#run-without-a-model-key).
 
 Each trial stops after `limits.timeoutMs`, which defaults to 2 minutes, the same
 as `proxy`. That is enough for a short model-backed loop. Raise it in
