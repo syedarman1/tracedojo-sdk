@@ -51,6 +51,49 @@ test('explains the lost confirmation duplicate', () => {
   assert.doesNotMatch(text, /### request-timeout/);
 });
 
+test('labels which commits the agent received and lists faults apart', () => {
+  const text = explainFailures(broken, 'lost-confirmation');
+  const section = (title: string) => {
+    const start = text.indexOf(`${title}\n`);
+    assert.ok(start >= 0, `missing ${title}`);
+    const rest = text.slice(start + title.length + 1);
+    const end = rest.search(/^[A-Z]/m);
+    return end < 0 ? rest : rest.slice(0, end);
+  };
+  const injected = section('Injected faults (the agent never sees these):');
+  assert.match(injected, /- fault reserve_slot: Injected timeout_after/);
+  assert.match(injected, /hidden from the agent: \{"ok":true,"data":\{"id":"booking_1"/);
+  const saw = section('What the agent saw:');
+  assert.doesNotMatch(saw, /fault/);
+  assert.match(saw, /"code":"TIMEOUT"/);
+  assert.match(saw, /booking_2/);
+  const changed = section('What changed:').trim().split('\n');
+  assert.equal(changed.length, 2);
+  assert.match(changed[0]!, /The agent never received this result; it got the injected fault instead\./);
+  assert.match(changed[1]!, /The agent received this result\./);
+  assert.doesNotMatch(text, /Hidden from the agent/);
+});
+
+test('a duplicate delivery commit is not called a fault response', async () => {
+  const { runWorkflow } = await import('../packages/sdk/src/index.js');
+  const { makeAdapter } = await import('../packages/python/tests/parity/fixtures/faults.mjs');
+  const workflow = JSON.parse(
+    await readFile('packages/sdk/templates/faults/duplicate-delivery/workflow.json', 'utf8'),
+  );
+  const batch = await runWorkflow(workflow, makeAdapter('duplicate-delivery:unsafe'));
+  const changed = explainFailures(batch).split('What changed:\n')[1]!.trim().split('\n');
+  assert.match(changed[0]!, /The agent received this result\./);
+  assert.match(changed[1]!, /This was the duplicate delivery; the agent only received the first response\./);
+});
+
+test('reports no longer claim every commit is hidden', () => {
+  const mutations = broken.runs.flatMap((r: { events: { kind: string; detail: string }[] }) =>
+    r.events.filter((e) => e.kind === 'mutation'),
+  );
+  assert.ok(mutations.length);
+  for (const m of mutations) assert.equal(m.detail, 'Committed in the simulated tool.');
+});
+
 test('all passing report says so', () => {
   assert.match(explainFailures(fixed), /^All \d+ runs passed\.$/);
 });

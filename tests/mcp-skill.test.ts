@@ -83,3 +83,29 @@ test('demo points to explain, and explain prints the failure without an account'
   const missing = spawnSync(process.execPath, [cli, 'explain'], { encoding: 'utf8' });
   assert.equal(missing.status, 2);
 });
+
+test('demo run through npx tracedojo pins explain to that version, for both reports', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tracedojo-pin-'));
+  try {
+    const { version } = JSON.parse(await readFile(resolve('packages/npx/package.json'), 'utf8'));
+    const npx = spawnSync(
+      process.execPath,
+      [resolve('packages/npx/cli.mjs'), 'demo', '--out', 'pinned'],
+      { encoding: 'utf8', cwd: dir },
+    );
+    assert.equal(npx.status, 0, npx.stderr);
+    const pinned = `npx tracedojo@${version} explain`;
+    assert.ok(npx.stdout.includes(`${pinned} pinned/before.json`), npx.stdout);
+    assert.ok(npx.stdout.includes(`${pinned} pinned/after.json`), npx.stdout);
+    // The SDK's own bin is a project install: npx runs that copy, so no pin.
+    const local = spawnSync(process.execPath, [cli, 'demo', '--out', 'local'], {
+      encoding: 'utf8',
+      cwd: dir,
+    });
+    assert.equal(local.status, 0, local.stderr);
+    assert.ok(local.stdout.includes('npx tracedojo explain local/before.json'), local.stdout);
+    assert.ok(local.stdout.includes('npx tracedojo explain local/after.json'), local.stdout);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

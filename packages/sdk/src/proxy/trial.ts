@@ -182,7 +182,7 @@ export class ProxyTrial {
       visibility: 'evaluator',
       ...(tool ? { tool, callId } : {}),
       detail: tool
-        ? 'Observed after the tool call. Hidden from the agent.'
+        ? 'Observed after the tool call.'
         : 'State changed outside proxied tool calls.',
       payload: { before: this.state, after: next },
     });

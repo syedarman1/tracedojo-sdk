@@ -555,8 +555,16 @@ async function main() {
     console.log(
       "Both no-fault controls passed. Scripted example; no model calls.",
     );
+    // Run through the `tracedojo` npx wrapper, pin to that version. Run from a
+    // project install, plain `npx tracedojo` already finds that same copy.
+    const launcher = (globalThis as Record<symbol, unknown>)[
+      Symbol.for("tracedojo.launcher")
+    ];
+    const npx = `npx ${typeof launcher === "string" ? launcher : "tracedojo"}`;
+    const shown = (name: string) =>
+      relative(process.cwd(), join(directory, name)) || join(directory, name);
     console.log(
-      `See what the agent saw and what changed:\n  npx tracedojo explain ${relative(process.cwd(), join(directory, "before.json")) || join(directory, "before.json")}\nTo browse the reports in a dashboard, see https://tracedojo.com/docs#inspect-and-save-reports`,
+      `See what the agent saw and what changed (no account needed):\n  ${npx} explain ${shown("before.json")}\n  ${npx} explain ${shown("after.json")}\nTo browse the reports in a dashboard, see https://tracedojo.com/docs#inspect-and-save-reports`,
     );
     return;
   }

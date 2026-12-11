@@ -32,6 +32,19 @@ It runs a scripted booking agent twice against a lost confirmation. The version
 that makes a new operation key per retry books twice and fails; the version that
 reuses its key passes. Both reports are saved in a new directory under `.tracedojo/`.
 
+Read either report in the terminal, with no account:
+
+```sh
+tracedojo explain .tracedojo/demo-<id>/before.json
+```
+
+`explain` prints each run that did not pass: the fault, the failed checks with
+their expected and actual values, the faults TraceDojo injected (which the agent
+never sees), what the agent saw, and what changed, including whether the agent
+received the result of each committed write. It prints the same text as
+`npx tracedojo explain` for the same report. `tracedojo --version` prints the
+installed version.
+
 ## Test your agent
 
 A workflow (`workflow.json`) holds the task, the starting state, outcome checks, and
@@ -85,6 +98,7 @@ def create_agent():
 
 ```sh
 tracedojo test --config dojo/workflow.json --adapter dojo/adapter.py --trials 3 --out .tracedojo/report.json
+tracedojo explain .tracedojo/report.json
 ```
 
 The complete booking starter ships inside the package. `tracedojo init` copies it
@@ -178,7 +192,7 @@ provider account and may incur charges.
 
 The repository runs 38 workflow cases through both SDKs on every change and
 requires byte-identical reports, so a Python report and a JavaScript report for
-the same workflow compare cleanly. Details are in the
+the same workflow compare cleanly. `explain` output is checked the same way. Details are in the
 [contributor notes](https://github.com/syedarman1/tracedojo-sdk/blob/main/packages/python/CONTRIBUTING.md).
 
 ## Links
