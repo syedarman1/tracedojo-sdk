@@ -592,3 +592,61 @@ def test_scripted_model_reports_match_across_sdks(tmp_path):
     assert list(javascript["baseline"]["execution"]) == list(python["baseline"]["execution"])
     both = js({"op": "compare", "pairs": [[javascript, python]]})[0]
     assert compare_workflow_batches(javascript, python) == both["result"]
+
+
+def _explain_cases() -> list[tuple[Any, Any]]:
+    """Every parity batch, plus edge cases: old wording, long Unicode text, and scoping."""
+    batches = [run_both(case)[0] for case in CASES]
+    old = copy.deepcopy(run_both(("booking", "new-key", "booking", 1))[0])
+    for report in [old["baseline"], *old["runs"]]:
+        for event in report["events"]:
+            if event["kind"] == "mutation":
+                event["detail"] = "Committed in the simulated tool. Hidden from the agent."
+    long = copy.deepcopy(old)
+    run = long["runs"][0]
+    for event in run["events"]:
+        if event["kind"] == "completion":
+            event["detail"] = "a\u2028b\"\\\U0001f389" * 100
+        if event["kind"] == "fault":
+            # 149 code units, then half of an emoji: JavaScript's slice splits the pair.
+            event["detail"] = "x" + "\u00e9\U0001f389" * 200
+    pairs: list[tuple[Any, Any]] = [(batch, None) for batch in [*batches, old, long]]
+    pairs += [(old, "lost-confirmation"), (old, "no-such-scenario"), (old, "request-timeout")]
+    return pairs
+
+
+def test_explain_matches_javascript() -> None:
+    from tracedojo.explain import explain_failures
+
+    pairs = _explain_cases()
+    expected = js({"op": "explain", "values": [list(pair) for pair in pairs]})
+    for (batch, scenario), verdict in zip(pairs, expected):
+        if verdict["ok"]:
+            assert explain_failures(batch, scenario) == verdict["value"], scenario
+        else:
+            with pytest.raises(tracedojo.TracedojoError) as error:
+                explain_failures(batch, scenario)
+            assert str(error.value) == verdict["message"]
+    assert sum(1 for v in expected if v["ok"] and "### " in v["value"]) >= 10
+
+
+def test_explain_matches_javascript_on_scripted_model_reports(tmp_path):
+    from tracedojo.explain import explain_failures
+
+    js_fixtures = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "scripted-model"
+    run = subprocess.run(
+        [NODE, str(SDK / "dist" / "cli.js"), "test", "--config", str(js_fixtures / "workflow-scripted.json"),
+         "--adapter", str(js_fixtures / "adapter.mjs"), "--out", str(tmp_path / "js.json")],
+        capture_output=True, text=True, timeout=120, check=False,
+    )
+    assert run.returncode == 0, run.stderr
+    batch = loads((tmp_path / "js.json").read_text("utf-8"))
+    unused = copy.deepcopy(batch)
+    unused["runs"][0]["status"] = "inconclusive"
+    unused["runs"][0]["issue"] = "model_unused"
+    for value in (batch, unused):
+        expected = js({"op": "explain", "values": [[value, None]]})[0]
+        assert expected["ok"]
+        assert explain_failures(value) == expected["value"]
+    assert explain_failures(batch).startswith(tracedojo.model.SCRIPTED_MODEL_LABEL)
+    assert "never called the scripted model" in explain_failures(unused)

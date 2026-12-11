@@ -39,9 +39,12 @@ matching `--config` and `--adapter` paths to `test`.
 
 To see a complete failure and fix immediately, run `npx tracedojo@0.6.0 demo`.
 It saves `before.json` and `after.json` in a new directory under `.tracedojo/`.
-Run `npx tracedojo@0.6.0 explain` on either report to read, in the terminal,
-which checks failed, what the agent saw, and what the tools actually changed.
-No account is needed. To browse them in a dashboard, import both in the
+The demo ends by printing an `npx tracedojo@0.6.0 explain` command for each
+report. `explain` reads a report in the terminal: which checks failed, with
+expected and actual values; the faults TraceDojo injected, which the agent never
+sees, with any real response a fault kept from the agent; what the agent saw; and
+what the tools actually changed, saying for each committed write whether the
+agent received its result. No account is needed. To browse them in a dashboard, import both in the
 Workflows page. This scripted demo requires no model key or repository
 checkout.
 
@@ -51,12 +54,14 @@ The Python SDK runs the same `workflow.json` files and writes the same reports.
 Its adapter is a `.py` module that defines `tools` and `create_agent`; agents are
 `async def run(self, context)` and await `context.call(...)`.
 
-The Python CLI has `demo`, `init`, `test`, `compare`, `upload`, and `model-stub`, with the same
-flags and exit codes as the JavaScript CLI. Its `init` creates the booking starter:
+The Python CLI has `demo`, `explain`, `init`, `test`, `compare`, `upload`, and `model-stub`, with the same
+flags and exit codes as the JavaScript CLI, and `--version`. `explain` prints the same text as the
+JavaScript `explain` for the same report. Its `init` creates the booking starter:
 
 ```sh
 pip install tracedojo
 tracedojo demo
+tracedojo explain .tracedojo/demo-<id>/before.json
 tracedojo init
 tracedojo test --config dojo/workflow.json --adapter dojo/adapter.py --out .tracedojo/first-report.json
 ```

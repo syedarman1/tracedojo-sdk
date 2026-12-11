@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Syed Arman
-"""``tracedojo`` command line: init, test, demo, compare, upload.
+"""``tracedojo`` command line: init, test, demo, explain, compare, upload.
 
 Flags, console output, never-overwrite behavior, and exit codes follow the
 JavaScript CLI so CI scripts work the same in either language.
@@ -13,6 +13,7 @@ import asyncio
 import importlib.util
 import json
 import os
+import re
 import signal as os_signal
 import sys
 import threading
@@ -25,6 +26,7 @@ from ._json import bounded_json, dumps, loads
 from .compare import compare_workflow_batches, comparison_exit_code, comparison_summary
 from .demo import run_demo
 from .errors import TracedojoError
+from .explain import explain_failures
 from .model import (
     SCRIPTED_MODEL_LABEL,
     apply_model_env,
@@ -42,6 +44,7 @@ from .upload import upload_message, upload_workflow_reports
 HELP = """TraceDojo for Python - test your agent against controlled tool failures
 
   tracedojo demo
+  tracedojo explain report.json   what failed, what the agent saw, what changed
   tracedojo init                  copy the booking starter to dojo/ (--out to choose)
   tracedojo test
   tracedojo test --config dojo/workflow.json --adapter dojo/adapter.py --out dojo-report.json
@@ -142,6 +145,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="tracedojo", add_help=False, allow_abbrev=False)
     parser.add_argument("positionals", nargs="*")
     parser.add_argument("-h", "--help", action="store_true")
+    parser.add_argument("-v", "--version", action="store_true")
     for option in _OPTIONS:
         parser.add_argument("--" + option.replace("_", "-"), dest=option)
     return parser
@@ -313,12 +317,30 @@ async def _demo(values: argparse.Namespace) -> int:
         "committed write; the retry reused the original booking."
     )
     print("Both no-fault controls passed. Scripted example; no model calls.")
+
+    def shown(name: str) -> str:
+        try:
+            return os.path.relpath(directory / name)
+        except ValueError:  # Windows: another drive has no relative path.
+            return str(directory / name)
+
     print(
-        f"Open before.json and after.json from {directory} in a project at https://tracedojo.com "
-        "(sign-in required), using Workflows → Preview report. Preview does not save reports.\n"
-        "Local dashboard and upload instructions: https://tracedojo.com/docs#inspect-and-save-reports"
+        "See what the agent saw and what changed (no account needed):\n"
+        f"  tracedojo explain {shown('before.json')}\n"
+        f"  tracedojo explain {shown('after.json')}\n"
+        "To browse the reports in a dashboard, see https://tracedojo.com/docs#inspect-and-save-reports"
     )
     return 0
+
+
+def _explain(path: str) -> int:
+    text = explain_failures(_read_json(path))
+    # Like console.log, show a clipped half of a surrogate pair as U+FFFD.
+    print(_LONE_SURROGATE.sub("\ufffd", text))
+    return 0
+
+
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 def _failure_line(check: dict) -> str:
@@ -407,10 +429,21 @@ def _run(argv: Sequence[str]) -> int:
         raise TracedojoError("Unsupported arguments. See --help.") from None
     positionals = values.positionals
     command = positionals[0] if positionals else None
+    if values.version and not command:
+        from . import __version__
+
+        print(f"tracedojo {__version__}")
+        return 0
     if not command or values.help:
         print(HELP)
         return 0
     given = _given(values)
+    if values.version:
+        raise TracedojoError("Unsupported arguments. See --help.")
+    if command == "explain":
+        if given or len(positionals) != 2:
+            raise TracedojoError("Usage: tracedojo explain report.json")
+        return _explain(positionals[1])
     if command == "upload":
         if len(positionals) != 2 or given - {"url", "project"}:
             raise TracedojoError("upload takes one report file and --url/--project.")
