@@ -182,6 +182,22 @@ test('tracedojo test with a missing script exits 2 naming the file', async () =>
   }
 });
 
+test('a matrix written to another folder still finds the model script', async () => {
+  const dir = await cliSuite({ model: { script: 'model-script.json' } });
+  try {
+    const run = (...args: string[]) =>
+      spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', cwd: dir });
+    const generated = run('matrix', '--config', 'workflow.json', '--adapter', 'adapter.mjs', '--out', 'elsewhere/matrix.json', '--faults', 'timeout_after');
+    assert.equal(generated.status, 0, generated.stderr);
+    const matrix = JSON.parse(await readFile(join(dir, 'elsewhere', 'matrix.json'), 'utf8'));
+    assert.equal(matrix.suites[0].workflow.model.script, '../model-script.json');
+    const tested = run('test-matrix', 'elsewhere/matrix.json', '--adapter', 'adapter.mjs', '--out', 'reports');
+    assert.equal(tested.status, 0, tested.stdout + tested.stderr);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('test-matrix starts the scripted model named by the matrix suites', async () => {
   const dir = await cliSuite({ model: { script: 'model-script.json' } });
   try {
