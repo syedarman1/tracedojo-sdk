@@ -359,7 +359,7 @@ def _unreached_line(run: dict) -> str:
 
 
 def _init(values: argparse.Namespace) -> int:
-    """Copy the bundled booking starter (workflow.json and adapter.py) to a new folder."""
+    """Copy the bundled booking starter (workflow.json, adapter.py, README.md) to a new folder."""
     from importlib import resources
 
     target = Path(values.out or "dojo")
@@ -367,11 +367,12 @@ def _init(values: argparse.Namespace) -> int:
         raise TracedojoError(f"{target} already exists. Choose a new folder with --out.")
     source = resources.files("tracedojo.templates.booking")
     target.mkdir(parents=True)
-    for name in ("workflow.json", "adapter.py"):
+    for name in ("workflow.json", "adapter.py", "README.md"):
         (target / name).write_text(source.joinpath(name).read_text(encoding="utf-8"), encoding="utf-8")
     print(f"Created {target}/workflow.json and {target}/adapter.py from the booking starter.")
     print("Run it: tracedojo test")
     print(f"Then replace the simulated tools and agent in {target}/adapter.py with your own.")
+    print(f"No model key yet? See {target}/README.md.")
     return 0
 
 
