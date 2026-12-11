@@ -668,9 +668,19 @@ async function main() {
         let adapter: WorkflowAdapter;
         try {
           adapter = await import(pathToFileURL(resolve(values.adapter!)).href);
-        } catch {
+        } catch (error) {
+          // Name a missing npm package, and only that: other load errors can
+          // quote adapter source or inputs.
+          const missing =
+            (error as { code?: unknown }).code === "ERR_MODULE_NOT_FOUND"
+              ? /^Cannot find package '((?:@[\w.-]+\/)?[\w.-]+)'/.exec(
+                  String((error as Error).message),
+                )?.[1]
+              : undefined;
           throw new Error(
-            "Could not load the adapter. Check its syntax and installed dependencies.",
+            missing
+              ? `Could not load the adapter: it imports ${missing}, which is not installed. Install it: npm install ${missing}`
+              : "Could not load the adapter. Check its syntax and installed dependencies.",
           );
         }
         return runWorkflow(workflow!, adapter, {

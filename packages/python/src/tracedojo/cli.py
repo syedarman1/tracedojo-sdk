@@ -138,6 +138,17 @@ def load_adapter(path: str | Path) -> ModuleType:
         # mtime and size, so an adapter edited right after a run could load stale code.
         code = compile(file.read_bytes(), str(file), "exec", dont_inherit=True)
         exec(code, module.__dict__)
+    except ModuleNotFoundError as error:
+        sys.modules.pop(name, None)
+        package = (error.name or "").split(".")[0]
+        if not package or (file.parent / package).exists() or (file.parent / f"{package}.py").exists():
+            raise TracedojoError(
+                "Could not load the adapter. Check its syntax and installed dependencies."
+            ) from None
+        raise TracedojoError(
+            f"Could not load the adapter: it imports {package}, which is not installed. "
+            f"Install it, for example: pip install {package.replace('_', '-')}"
+        ) from None
     except Exception:
         sys.modules.pop(name, None)
         raise TracedojoError(

@@ -63,3 +63,21 @@ def test_init_rejects_an_unknown_template(tmp_path: Path):
     assert result.returncode == 2
     assert "booking, scripted-model" in result.stderr
     assert not (tmp_path / "dojo").exists()
+
+
+def test_a_missing_openai_package_says_to_pip_install_it(tmp_path: Path):
+    # Hide openai even where it is installed: a None entry makes `import openai`
+    # raise ModuleNotFoundError, just as a missing package does.
+    shadow = tmp_path / "shadow"
+    shadow.mkdir()
+    (shadow / "sitecustomize.py").write_text("import sys\nsys.modules['openai'] = None\n")
+    assert cli("init", "--template", "scripted-model", "--out", "dojo", cwd=tmp_path).returncode == 0
+    env = {key: value for key, value in os.environ.items() if key not in MODEL_ENV}
+    env["PYTHONPATH"] = os.pathsep.join([str(shadow), str(ROOT / "src")])
+    result = subprocess.run(
+        [sys.executable, "-m", "tracedojo", "test", "--config", "dojo/workflow.json", "--adapter", "dojo/adapter.py"],
+        cwd=tmp_path, capture_output=True, text=True, env=env, timeout=120,
+    )
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "imports openai, which is not installed" in result.stderr
+    assert "pip install openai" in result.stderr

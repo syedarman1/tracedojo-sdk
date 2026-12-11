@@ -73,3 +73,19 @@ test('templates lists the scripted-model starter', () => {
   assert.equal(listed.status, 0, listed.stderr);
   assert.match(listed.stdout, /^scripted-model\s+\S/m);
 });
+
+test('a missing openai package says to npm install it', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'tracedojo-scripted-missing-'));
+  try {
+    assert.equal(run(['init', '--template', 'scripted-model', '--out', 'dojo'], root).status, 0);
+    const result = run(
+      ['test', '--config', 'dojo/workflow.json', '--adapter', 'dojo/adapter.mjs', '--out', 'r.json'],
+      root,
+    );
+    assert.equal(result.status, 2, result.stdout + result.stderr);
+    assert.match(result.stderr, /imports openai, which is not installed/);
+    assert.match(result.stderr, /npm install openai/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
