@@ -161,6 +161,10 @@ def test_init_copies_the_starter_and_it_passes(tmp_path: Path):
     assert created.returncode == 0, created.stderr
     assert (tmp_path / "dojo" / "workflow.json").is_file()
     assert (tmp_path / "dojo" / "adapter.py").is_file()
+    readme = (tmp_path / "dojo" / "README.md").read_text()
+    assert "## No model key yet" in readme
+    assert "https://tracedojo.com/docs#run-without-a-model-key" in readme
+    assert "dojo/README.md" in created.stdout
     result = cli("test", "--out", "report.json", cwd=tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     again = cli("init", cwd=tmp_path)
