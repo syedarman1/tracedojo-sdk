@@ -15,7 +15,8 @@
     "pretest": "npm run build",
     "test": "tsx --test tests/*.test.ts",
     "test:sdk-install": "node scripts/test-sdk-install.mjs",
-    "test:npx-install": "node scripts/test-npx-install.mjs"
+    "test:npx-install": "node scripts/test-npx-install.mjs",
+    "journey": "node scripts/journey.mjs"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "0.131.0",
