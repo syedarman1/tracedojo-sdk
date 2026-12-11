@@ -18,7 +18,9 @@ agent each trial creates. Replace the simulated tools and the checks in
 
 ## No model key yet
 
-You can run this suite without a model key: add
+To see an OpenAI-client agent run with no key, try
+`tracedojo init --template scripted-model --out dojo-scripted`. You can run
+this suite without a model key too: add
 `"model": { "script": "model-script.json" }` to `workflow.json` and write a
 scripted plan. See https://tracedojo.com/docs#run-without-a-model-key.
 
