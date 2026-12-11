@@ -64,7 +64,7 @@ test('demo points to explain, and explain prints the failure without an account'
   });
   assert.equal(demo.status, 0, demo.stderr);
   assert.doesNotMatch(demo.stdout, /sign-in required/);
-  assert.match(demo.stdout, /tracedojo explain .*before\.json/);
+  assert.match(demo.stdout, /tracedojo@[\d.]+ explain .*before\.json/);
   const explained = spawnSync(
     process.execPath,
     [cli, 'explain', join(dir, 'demo', 'before.json')],
@@ -84,27 +84,26 @@ test('demo points to explain, and explain prints the failure without an account'
   assert.equal(missing.status, 2);
 });
 
-test('demo run through npx tracedojo pins explain to that version, for both reports', async () => {
+test('demo pins explain to the running version, however the CLI was launched', async () => {
+  // `npx tracedojo@X` installs both packages and runs the SDK's own bin, not the
+  // wrapper, so the SDK pins to its own version. The journey gate keeps the
+  // wrapper and the SDK on that same version.
   const dir = await mkdtemp(join(tmpdir(), 'tracedojo-pin-'));
   try {
-    const { version } = JSON.parse(await readFile(resolve('packages/npx/package.json'), 'utf8'));
-    const npx = spawnSync(
-      process.execPath,
-      [resolve('packages/npx/cli.mjs'), 'demo', '--out', 'pinned'],
-      { encoding: 'utf8', cwd: dir },
-    );
-    assert.equal(npx.status, 0, npx.stderr);
+    const { version } = JSON.parse(await readFile(resolve('packages/sdk/package.json'), 'utf8'));
     const pinned = `npx tracedojo@${version} explain`;
-    assert.ok(npx.stdout.includes(`${pinned} pinned/before.json`), npx.stdout);
-    assert.ok(npx.stdout.includes(`${pinned} pinned/after.json`), npx.stdout);
-    // The SDK's own bin is a project install: npx runs that copy, so no pin.
-    const local = spawnSync(process.execPath, [cli, 'demo', '--out', 'local'], {
-      encoding: 'utf8',
-      cwd: dir,
-    });
-    assert.equal(local.status, 0, local.stderr);
-    assert.ok(local.stdout.includes('npx tracedojo explain local/before.json'), local.stdout);
-    assert.ok(local.stdout.includes('npx tracedojo explain local/after.json'), local.stdout);
+    for (const [label, entry] of [
+      ['sdk', cli],
+      ['wrapper', resolve('packages/npx/cli.mjs')],
+    ]) {
+      const run = spawnSync(process.execPath, [entry, 'demo', '--out', label], {
+        encoding: 'utf8',
+        cwd: dir,
+      });
+      assert.equal(run.status, 0, run.stderr);
+      assert.ok(run.stdout.includes(`${pinned} ${label}/before.json`), run.stdout);
+      assert.ok(run.stdout.includes(`${pinned} ${label}/after.json`), run.stdout);
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

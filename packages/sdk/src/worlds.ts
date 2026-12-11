@@ -451,7 +451,7 @@ If your agent never calls one of those tools, its scenarios are reported as inco
 - ${a.sim.spec.agent.bug}
 - ${b.sim.spec.agent.bug}
 
-In \`adapter.mjs\`, change \`variant\` to \`'broken'\`. Both lost-confirmation scenarios fail. Change it back to pass.
+In \`adapter.mjs\`, change \`variant\` to \`'broken'\`. Four scenarios fail: both lost confirmations and both truncated responses, because each retry creates a second refund or post. Change it back to pass.
 
 Local adapters are trusted code, not sandboxed. Add .tracedojo/ to .gitignore; reports can contain application data.
 `;

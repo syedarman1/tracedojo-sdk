@@ -73,9 +73,11 @@ export function readDoc(doc, text) {
   const commands = [];
   const pins = [];
   const claims = [];
+  const unpinned = [];
   const headings = [];
   let fence = null;
   let paragraph = [];
+  let lastParagraph = '';
   let paragraphStart = 0;
   const wholeDocIsPython = doc.includes('packages/python/');
   const inPython = () =>
@@ -102,6 +104,7 @@ export function readDoc(doc, text) {
         text: /[^.]*same (?:commands|flags)[^.]*JavaScript CLI[^.]*/i.exec(body)[0].trim(),
       });
     }
+    lastParagraph = body;
     paragraph = [];
   };
 
@@ -117,18 +120,33 @@ export function readDoc(doc, text) {
     const fenceMatch = /^\s*(`{3,}|~{3,})\s*([\w+-]*)/.exec(raw);
     if (fence) {
       if (fenceMatch && fenceMatch[1][0] === fence.marker[0] && fenceMatch[1].length >= fence.marker.length) {
+        // An unpinned `npx tracedojo` runs whatever npx finds, and `--no-install`
+        // fails on a clean machine, unless this same block installs the SDK.
+        if (!fence.installsSdk) unpinned.push(...fence.unpinned);
         fence = null;
+        lastParagraph = '';
         return;
       }
       if (fence.shell) {
-        for (const found of invocations(raw, inPython()))
+        if (/\bnpm\s+(?:install|i|add)\b.*@tracedojo\/sdk/.test(raw)) fence.installsSdk = true;
+        if (/\b(?:pip3?|uv\s+pip|uv)\s+(?:install|add)\b/.test(raw)) fence.python = true;
+        for (const found of invocations(raw, fence.python || inPython())) {
           commands.push({ doc, line, source: 'block', text: raw.trim(), ...found });
+          if (found.language === 'js' && !found.pin) fence.unpinned.push({ doc, line, text: raw.trim() });
+        }
       }
       return;
     }
     if (fenceMatch) {
       flushParagraph();
-      fence = { marker: fenceMatch[1], shell: SHELL_FENCES.has(fenceMatch[2].toLowerCase()) };
+      fence = {
+        marker: fenceMatch[1],
+        shell: SHELL_FENCES.has(fenceMatch[2].toLowerCase()),
+        installsSdk: false,
+        // A block introduced by "In Python:" holds Python commands.
+        python: /\bin python:?\s*$/i.test(lastParagraph),
+        unpinned: [],
+      };
       return;
     }
     const heading = /^(#{1,6})\s+(.*)$/.exec(raw);
@@ -152,5 +170,5 @@ export function readDoc(doc, text) {
     }
   });
   flushParagraph();
-  return { commands, pins, claims };
+  return { commands, pins, claims, unpinned };
 }

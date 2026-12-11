@@ -5,13 +5,14 @@ A booking succeeds. Its confirmation times out. Your agent retries—and books t
 TraceDojo reproduces that failure, shows what actually changed, and checks the fix.
 
 ```sh
-npx tracedojo demo
-npx tracedojo init
-npx tracedojo test
+npx tracedojo@0.8.1 demo
+npx tracedojo@0.8.1 init
+npx tracedojo@0.8.1 test
 ```
 
 Use Node.js 22.23.1 or later. The demo is scripted and requires no model key.
-It saves failed and fixed reports for inspection in the TraceDojo Workflows page.
+It saves the failed and fixed reports and prints an `explain` command that shows
+what the agent saw and what changed, in the terminal, with no account.
 
 This package is the Apache-2.0 command-line launcher for
 [@tracedojo/sdk](https://www.npmjs.com/package/@tracedojo/sdk).

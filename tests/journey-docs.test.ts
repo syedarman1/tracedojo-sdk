@@ -82,3 +82,54 @@ test('journey docs: readDoc finds blocks, inline commands, pins, and Python clai
     ],
   );
 });
+
+test('journey docs: unpinned npx tracedojo needs an SDK install in the same block', () => {
+  const doc = [
+    '## Quick start',
+    '```sh',
+    'npm install openai',
+    'npx tracedojo init --template scripted-model --out dojo',
+    'npx --no-install tracedojo test',
+    '```',
+    '## Project install',
+    '```sh',
+    'npm install --save-dev --save-exact @tracedojo/sdk@0.8.1',
+    'npx --no-install tracedojo test',
+    '```',
+    '## Pinned',
+    '```sh',
+    'npx tracedojo@0.8.1 init --ci',
+    '```',
+  ].join('\n');
+  const { unpinned } = readDoc('docs/X.md', doc);
+  assert.deepEqual(
+    unpinned.map((u: { line: number }) => u.line),
+    [4, 5],
+  );
+});
+
+test('journey docs: a block after "In Python:" or with pip install is Python', () => {
+  const doc = [
+    '## Starter',
+    'In Python:',
+    '',
+    '```sh',
+    'tracedojo init --template scripted-model --out dojo',
+    '```',
+    '',
+    '```sh',
+    'pip install tracedojo openai',
+    'tracedojo test',
+    '```',
+    '',
+    '```sh',
+    'tracedojo demo',
+    '```',
+  ].join('\n');
+  const { commands, unpinned } = readDoc('docs/X.md', doc);
+  assert.deepEqual(
+    commands.map((c: { language: string; subcommand: string }) => `${c.language}:${c.subcommand}`),
+    ['python:init', 'python:test', 'js:demo'],
+  );
+  assert.deepEqual(unpinned.map((u: { line: number }) => u.line), [14]);
+});
