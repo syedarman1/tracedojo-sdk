@@ -104,6 +104,16 @@ export function readDoc(doc, text) {
         text: /[^.]*same (?:commands|flags)[^.]*JavaScript CLI[^.]*/i.exec(body)[0].trim(),
       });
     }
+    // Joined across line breaks, so a claim wrapped mid-sentence is still found.
+    for (const sentence of body.matchAll(/[^.;]*\bJavaScript[- ]only\b[^.;]*/gi)) {
+      claims.push({
+        doc,
+        line: paragraphStart,
+        kind: 'js-only',
+        commands: [...sentence[0].matchAll(/`([a-z][a-z-]*)`/g)].map((m) => m[1]),
+        text: sentence[0].trim(),
+      });
+    }
     lastParagraph = body;
     paragraph = [];
   };

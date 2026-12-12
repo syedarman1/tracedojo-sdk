@@ -385,6 +385,18 @@ async function claimChecks(clis, docs) {
       );
     });
 
+  for (const claim of claims.filter((c) => c.kind === 'js-only' && c.commands.length))
+    await check(`${claim.doc}:${claim.line} "${claim.commands.join(', ')} … JavaScript only"`, async () => {
+      const present = [];
+      for (const command of claim.commands)
+        if (await hasSubcommand(clis.python, command)) present.push(command);
+      assert.equal(
+        present.length,
+        0,
+        `${claim.doc}:${claim.line}: the docs say ${present.map((m) => `\`${m}\``).join(', ')} is JavaScript only, but the Python CLI has it.\n    ${claim.text}`,
+      );
+    });
+
   const same = claims.filter((c) => c.kind === 'python-same-as-js');
   if (!same.length) return;
   const where = same.map((c) => `${c.doc}:${c.line}`).join(', ');
