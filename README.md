@@ -18,7 +18,7 @@ actually changed in your application's state, not what the agent claimed.
 No API key, no account. Node.js 22.23.1 or later.
 
 ```sh
-npx tracedojo@0.8.2 demo
+npx tracedojo@0.8.3 demo
 ```
 
 ```text
@@ -91,7 +91,7 @@ inconclusive, not as passes.
 Then:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.8.2
+npm install --save-dev --save-exact @tracedojo/sdk@0.8.3
 npx tracedojo init            # starter adapter + workflow
 npx tracedojo test --trials 3
 ```
@@ -118,7 +118,7 @@ Reports work with `compare`, the CI gate, and the dashboard. See
 ## Gate pull requests
 
 ```sh
-npx tracedojo@0.8.2 init --ci
+npx tracedojo@0.8.3 init --ci
 ```
 
 Generates a GitHub workflow that runs the suite on every PR, compares it against
@@ -130,8 +130,8 @@ also available.
 ## Use with Claude Code or Cursor
 
 ```sh
-claude mcp add tracedojo -- npx -y tracedojo@0.8.2 mcp
-npx tracedojo@0.8.2 skill
+claude mcp add tracedojo -- npx -y tracedojo@0.8.3 mcp
+npx tracedojo@0.8.3 skill
 ```
 
 `tracedojo mcp` gives a coding agent five tools for the suite in the current
@@ -145,8 +145,8 @@ See the [setup guide](docs/WORKFLOWS.md#use-with-claude-code-or-cursor).
 ## Start from a production trace
 
 ```sh
-npx tracedojo@0.8.2 replay trace.json              # does the trace play back?
-npx tracedojo@0.8.2 import trace.json --out imported-dojo
+npx tracedojo@0.8.3 replay trace.json              # does the trace play back?
+npx tracedojo@0.8.3 import trace.json --out imported-dojo
 ```
 
 Reads LangSmith exports, OpenTelemetry traces (OTLP JSON with GenAI or

@@ -43,6 +43,7 @@ import {
   withScriptedModel,
 } from "./model/server.js";
 import { explainFailures } from "./mcp/explain.js";
+import { failureLine } from "./failure-line.js";
 import { connectStdio, DEFAULT_PROXY_PORT, runProxy } from "./proxy/run.js";
 import {
   compareWorkflowBatches,
@@ -768,22 +769,6 @@ function printIssue(run: WorkflowReport) {
     .reverse()
     .find((e) => e.kind === 'error' || e.kind === 'limit');
   console.log(`  ${event?.detail ?? `Run stopped: ${run.issue}.`}`);
-}
-
-/** A failed check with its numbers, e.g. "Refunds: expected 1, observed 2." */
-function failureLine(check: {
-  label: string;
-  detail: string;
-  expected?: unknown;
-  actual?: unknown;
-}): string {
-  if (!("expected" in check) || !("actual" in check))
-    return `${check.label}: ${check.detail}`;
-  const short = (value: unknown) => {
-    const text = JSON.stringify(value) ?? String(value);
-    return text.length > 80 ? `${text.slice(0, 77)}...` : text;
-  };
-  return `${check.label}: expected ${short(check.expected)}, observed ${short(check.actual)}.`;
 }
 
 /** Why an inconclusive trial tested nothing: the fault's tool was never called. */
