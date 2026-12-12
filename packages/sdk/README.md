@@ -18,7 +18,7 @@ actually changed in your application's state, not what the agent claimed.
 No API key, no account. Node.js 22.23.1 or later.
 
 ```sh
-npx tracedojo@0.8.1 demo
+npx tracedojo@0.8.2 demo
 ```
 
 ```text
@@ -80,7 +80,7 @@ inconclusive, not as passes.
 Then:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.8.1
+npm install --save-dev --save-exact @tracedojo/sdk@0.8.2
 npx tracedojo init            # starter adapter + workflow
 npx tracedojo test --trials 3
 ```
@@ -101,7 +101,7 @@ Join two simulations with `+`. The template faults both write calls, checks the
 refund count, the Slack post count and the reaction, and runs as is:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.8.1
+npm install --save-dev --save-exact @tracedojo/sdk@0.8.2
 npx tracedojo init --template stripe+slack --out dojo
 npx tracedojo test --out .tracedojo/first-report.json
 ```
@@ -113,7 +113,7 @@ Then point `dojo/adapter.mjs` at your agent and run `test` again with a new
 ## Gate pull requests
 
 ```sh
-npx tracedojo@0.8.1 init --ci
+npx tracedojo@0.8.2 init --ci
 ```
 
 Generates a GitHub workflow that runs the suite on every PR, compares it against
@@ -125,8 +125,8 @@ also available.
 ## Start from a production trace
 
 ```sh
-npx tracedojo@0.8.1 replay trace.json              # does the trace play back?
-npx tracedojo@0.8.1 import trace.json --out imported-dojo
+npx tracedojo@0.8.2 replay trace.json              # does the trace play back?
+npx tracedojo@0.8.2 import trace.json --out imported-dojo
 ```
 
 Reads LangSmith exports, OpenTelemetry traces (OTLP JSON with GenAI or

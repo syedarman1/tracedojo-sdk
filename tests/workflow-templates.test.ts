@@ -141,3 +141,20 @@ test('simulation templates run from init output and expose their bug', async () 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('starter check names are plain English, not raw state fields', async () => {
+  const { worldFiles } = await import('../packages/sdk/src/worlds.js');
+  const raw: string[] = [];
+  for (const world of starterWorlds) {
+    const files = await worldFiles(world.id);
+    if (!files['workflow.json']) continue;
+    const workflow = JSON.parse(files['workflow.json']);
+    for (const check of workflow.checks ?? [])
+      if (
+        String(check.id).startsWith('state-') &&
+        check.label === `Correct ${String(check.id).slice('state-'.length)}`
+      )
+        raw.push(`${world.id}: ${check.label}`);
+  }
+  assert.deepEqual(raw, []);
+});

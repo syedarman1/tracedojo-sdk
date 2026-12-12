@@ -29,7 +29,8 @@ def cli(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
 def test_scripted_model_starter_passes_with_no_key_and_its_documented_break_fails(tmp_path: Path):
     created = cli("init", "--template", "scripted-model", "--out", "dojo", cwd=tmp_path)
     assert created.returncode == 0, created.stderr
-    assert "pip install openai" in created.stdout
+    assert "uses the official openai client" in created.stdout
+    assert "pip install openai" not in created.stdout
 
     dojo = tmp_path / "dojo"
     assert json.loads((dojo / "workflow.json").read_text())["model"] == {"script": "model-script.json"}
@@ -71,9 +72,14 @@ def test_a_missing_openai_package_says_to_pip_install_it(tmp_path: Path):
     shadow = tmp_path / "shadow"
     shadow.mkdir()
     (shadow / "sitecustomize.py").write_text("import sys\nsys.modules['openai'] = None\n")
-    assert cli("init", "--template", "scripted-model", "--out", "dojo", cwd=tmp_path).returncode == 0
     env = {key: value for key, value in os.environ.items() if key not in MODEL_ENV}
     env["PYTHONPATH"] = os.pathsep.join([str(shadow), str(ROOT / "src")])
+    created = subprocess.run(
+        [sys.executable, "-m", "tracedojo", "init", "--template", "scripted-model", "--out", "dojo"],
+        cwd=tmp_path, capture_output=True, text=True, env=env, timeout=120,
+    )
+    assert created.returncode == 0, created.stderr
+    assert "Install it with: pip install openai" in created.stdout
     result = subprocess.run(
         [sys.executable, "-m", "tracedojo", "test", "--config", "dojo/workflow.json", "--adapter", "dojo/adapter.py"],
         cwd=tmp_path, capture_output=True, text=True, env=env, timeout=120,
