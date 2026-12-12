@@ -35,7 +35,8 @@ test('scripted-model starter runs a real OpenAI-client agent with no key, and it
 
     const init = run(['init', '--template', 'scripted-model', '--out', 'dojo'], root);
     assert.equal(init.status, 0, init.stderr);
-    assert.match(init.stdout, /npm install openai/);
+    assert.match(init.stdout, /uses the official openai npm client/);
+    assert.doesNotMatch(init.stdout, /npm install openai/);
 
     const dojo = join(root, 'dojo');
     const workflow = JSON.parse(await readFile(join(dojo, 'workflow.json'), 'utf8'));
@@ -77,7 +78,9 @@ test('templates lists the scripted-model starter', () => {
 test('a missing openai package says to npm install it', async () => {
   const root = await mkdtemp(join(tmpdir(), 'tracedojo-scripted-missing-'));
   try {
-    assert.equal(run(['init', '--template', 'scripted-model', '--out', 'dojo'], root).status, 0);
+    const init = run(['init', '--template', 'scripted-model', '--out', 'dojo'], root);
+    assert.equal(init.status, 0, init.stderr);
+    assert.match(init.stdout, /Install it with: npm install openai/);
     const result = run(
       ['test', '--config', 'dojo/workflow.json', '--adapter', 'dojo/adapter.mjs', '--out', 'r.json'],
       root,

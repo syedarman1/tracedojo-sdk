@@ -180,6 +180,20 @@ export const modelWorlds = [
 ];
 
 /** Every id `init --template` accepts. */
+/** Plain-English names for each starter's final-state checks. */
+const STATE_LABELS: Record<string, string> = {
+  "payments.balanceCents": "Balance is $15.00 after one charge",
+  "refunds.remainingRefundableCents": "Refundable balance left at $5.00",
+  "crm.contact": "Contact updated to Acme exactly once",
+  "email.sentCount": "Exactly one message sent",
+  "files.file": "File moved to /archive",
+  "sql.rows": "Existing order kept, one new order added",
+  "inventory.available": "8 units still available",
+  "inventory.reserved": "2 units reserved",
+  "subscriptions.subscription": "Subscription cancelled",
+  "webhooks.creditedCents": "Credited exactly $5.00",
+};
+
 export const templateWorlds = [
   ...starterWorlds,
   ...modelWorlds,
@@ -526,7 +540,7 @@ export async function worldFiles(
     },
     ...Object.entries(world.final).map(([key, expected]) => ({
       id: `state-${key}`,
-      label: `Correct ${key}`,
+      label: STATE_LABELS[`${world.id}.${key}`] ?? `Correct ${key}`,
       type: "equals",
       path: `/${key}`,
       expected,

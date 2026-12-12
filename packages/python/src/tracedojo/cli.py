@@ -105,6 +105,14 @@ _TEMPLATES = {
 }
 
 
+
+def _importable(name: str) -> bool:
+    """Whether `import name` would succeed here, without importing it."""
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
 def _read_json(path: str | Path) -> Any:
     file = Path(path)
     if file.stat().st_size > 5_000_000:
@@ -421,7 +429,8 @@ def _init(values: argparse.Namespace) -> int:
         (target / file).write_text(source.joinpath(file).read_text(encoding="utf-8"), encoding="utf-8")
     print(f"Created {target}/workflow.json and {target}/adapter.py from the {name} starter.")
     if needs:
-        print(f"Its agent uses the official {needs} client. Install it with: pip install {needs}")
+        install = "" if _importable(needs) else f" Install it with: pip install {needs}"
+        print(f"Its agent uses the official {needs} client.{install}")
         print("No key needed: tracedojo test runs it against a scripted stand-in model.")
     flags = "" if values.out is None else f" --config {target}/workflow.json --adapter {target}/adapter.py"
     print(f"Run it: tracedojo test{flags}")

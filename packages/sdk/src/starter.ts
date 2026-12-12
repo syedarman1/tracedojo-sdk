@@ -2,6 +2,7 @@
 // Copyright 2026 Syed Arman
 
 import { mkdir, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { modelWorlds, worldFiles } from './worlds.js';
 
@@ -10,6 +11,16 @@ export function modelStarterNeeds(template: string | undefined) {
   return modelWorlds.some((world) => world.id === template)
     ? 'openai'
     : undefined;
+}
+
+/** Whether `name` resolves from `directory`, the way the starter's adapter imports it. */
+export function packageResolves(name: string, directory: string) {
+  try {
+    createRequire(resolve(directory, 'package.json')).resolve(name);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function createStarter(

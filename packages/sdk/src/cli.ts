@@ -25,7 +25,7 @@ import { sanitizeWorkflowBatch } from "./privacy.js";
 import { parseProxyConfig } from "./proxy/config.js";
 import { importTrace, traceFormats, type TraceFormat } from "./traces.js";
 import { uploadMessage, uploadWorkflowReports } from "./upload.js";
-import { createStarter, modelStarterNeeds } from "./starter.js";
+import { createStarter, modelStarterNeeds, packageResolves } from "./starter.js";
 import { workflowSummary } from "./summary.js";
 import { runDemo } from "./demo.js";
 import { templateWorlds } from "./worlds.js";
@@ -535,7 +535,7 @@ async function main() {
       values["fault-pack"] ?? false,
     );
     console.log(
-      `Created ${directory}. See its README.md to run the example and connect your agent.${modelStarterNeeds(values.template) === "openai" ? "\nIts agent uses the official openai npm client. Install it with: npm install openai\nNo key needed: tracedojo test runs it against a scripted stand-in model." : ""}${values.ci ? "\nCreated test/comment workflows and .github/tracedojo/comment.cjs. Commit these files, your SDK dependency, and lockfile to the default branch before running PR checks." : ""}`,
+      `Created ${directory}. See its README.md to run the example and connect your agent.${modelStarterNeeds(values.template) === "openai" ? `\nIts agent uses the official openai npm client.${packageResolves("openai", directory) ? "" : " Install it with: npm install openai"}\nNo key needed: tracedojo test runs it against a scripted stand-in model.` : ""}${values.ci ? "\nCreated test/comment workflows and .github/tracedojo/comment.cjs. Commit these files, your SDK dependency, and lockfile to the default branch before running PR checks." : ""}`,
     );
     return;
   }
