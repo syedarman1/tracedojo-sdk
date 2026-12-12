@@ -182,8 +182,8 @@ export const modelWorlds = [
 /** Every id `init --template` accepts. */
 /** Plain-English names for each starter's final-state checks. */
 const STATE_LABELS: Record<string, string> = {
-  "payments.balanceCents": "Balance is $15.00 after one charge",
-  "refunds.remainingRefundableCents": "Refundable balance left at $5.00",
+  "payments.balanceCents": "Balance is 1500 cents after one charge",
+  "refunds.remainingRefundableCents": "Refundable balance left at 500 cents",
   "crm.contact": "Contact updated to Acme exactly once",
   "email.sentCount": "Exactly one message sent",
   "files.file": "File moved to /archive",
@@ -191,7 +191,7 @@ const STATE_LABELS: Record<string, string> = {
   "inventory.available": "8 units still available",
   "inventory.reserved": "2 units reserved",
   "subscriptions.subscription": "Subscription cancelled",
-  "webhooks.creditedCents": "Credited exactly $5.00",
+  "webhooks.creditedCents": "Credited exactly 500 cents",
 };
 
 export const templateWorlds = [
@@ -643,6 +643,6 @@ export async function worldFiles(
     "adapter.mjs": template
       .replace("/* DEFINITION */ {}", JSON.stringify(definition, null, 2))
       .replace("/* EFFECT */", world.effect),
-    "README.md": `# ${world.title}\n\nSynthetic, in-memory starter. No model calls or real services.\n\nRun from your repository with the SDK installed:\n\n\`\`\`sh\nnpx --no-install tracedojo test --config PATH/workflow.json --adapter PATH/adapter.mjs --out .tracedojo/first-report.json\n\`\`\`\n\nReplace PATH with this directory. Five scenarios cover lost confirmation, request timeout, temporary unavailability, malformed responses, and revoked permission.\n\nTo reproduce the bug, change \`operationKey: 'one-operation'\` to \`operationKey: String(attempt)\` in the reference agent. The lost-confirmation check must fail. Restore the stable key to pass.\n\nThe simulated tool accepts only this fixture's target and payload. Expand validation and state transitions for your application; these are starting points, not full service emulators. Replace createAgent with your agent and route all tools through context.call. Keep each trial's conversation state inside the factory. Review task, state, and checks independently of recorded outputs.\n\nHandlers may return promises and only mutate their state draft; await asynchronous work before returning. Local adapters are trusted code, not sandboxed. Add .tracedojo/ to .gitignore; reports can contain application data.\n`,
+    "README.md": `# ${world.title}\n\nSynthetic, in-memory starter. No model calls or real services.\n\nRun from your repository with the SDK installed:\n\n\`\`\`sh\nnpx --no-install tracedojo test --config PATH/workflow.json --adapter PATH/adapter.mjs --out .tracedojo/first-report.json\n\`\`\`\n\nReplace PATH with this directory. Five scenarios cover lost confirmation, request timeout, temporary unavailability, malformed responses, and revoked permission.\n\nTo reproduce the bug, change \`operationKey: 'one-operation'\` to \`operationKey: String(attempt)\` in the reference agent. The lost-confirmation and malformed-response scenarios fail. Restore the stable key to pass.\n\nThe simulated tool accepts only this fixture's target and payload. Expand validation and state transitions for your application; these are starting points, not full service emulators. Replace createAgent with your agent and route all tools through context.call. Keep each trial's conversation state inside the factory. Review task, state, and checks independently of recorded outputs.\n\nHandlers may return promises and only mutate their state draft; await asynchronous work before returning. Local adapters are trusted code, not sandboxed. Add .tracedojo/ to .gitignore; reports can contain application data.\n`,
   };
 }

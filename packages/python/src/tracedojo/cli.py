@@ -375,16 +375,49 @@ def _explain(path: str) -> int:
 _LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
+_LIMIT = 80
+
+
+def _short(value: object) -> str:
+    text = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+    return text if len(text) <= _LIMIT else text[: _LIMIT - 3] + "..."
+
+
+def _unmatched(source: list, against: list) -> list:
+    """Items of `source` with no match in `against`, counting duplicates."""
+    pool = list(against)
+    left = []
+    for item in source:
+        if item in pool:
+            pool.remove(item)
+        else:
+            left.append(item)
+    return left
+
+
+def _listed(name: str, items: list) -> str:
+    if not items:
+        return ""
+    more = f" and {len(items) - 1} more" if len(items) > 1 else ""
+    return f" {name}: {_short(items[0])}{more}."
+
+
 def _failure_line(check: dict) -> str:
     """A failed check with its numbers, e.g. "Refunds: expected 1, observed 2."."""
     if "expected" not in check or "actual" not in check:
         return f"{check['label']}: {check['detail']}"
-
-    def short(value: object) -> str:
-        text = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
-        return text if len(text) <= 80 else text[:77] + "..."
-
-    return f"{check['label']}: expected {short(check['expected'])}, observed {short(check['actual'])}."
+    expected, actual = check["expected"], check["actual"]
+    full = json.dumps(expected, separators=(",", ":")) + json.dumps(actual, separators=(",", ":"))
+    # Long lists cut off at the same point look identical, so say what differs.
+    if isinstance(expected, list) and isinstance(actual, list) and len(full) > _LIMIT:
+        extra = _unmatched(actual, expected)
+        missing = _unmatched(expected, actual)
+        if extra or missing:
+            return (
+                f"{check['label']}: expected {len(expected)} items, observed {len(actual)}."
+                f"{_listed('Extra', extra)}{_listed('Missing', missing)}"
+            )
+    return f"{check['label']}: expected {_short(expected)}, observed {_short(actual)}."
 
 
 def _print_issue(run: dict) -> None:

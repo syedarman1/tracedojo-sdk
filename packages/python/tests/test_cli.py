@@ -217,3 +217,19 @@ def test_demo_points_to_explain_and_explain_needs_no_account(tmp_path: Path):
     assert after.stdout.startswith("All ") and after.stdout.strip().endswith("runs passed.")
     assert cli("explain", cwd=tmp_path).returncode == 2
     assert cli("explain", "demo/before.json", "--out", "x", cwd=tmp_path).returncode == 2
+
+
+def test_failure_line_names_the_extra_item_in_long_lists():
+    from tracedojo.cli import _failure_line
+
+    existing = {"id": "order_existing", "customerId": "customer_8", "totalCents": 900}
+    order = {"id": "order_1", "customerId": "customer_7", "totalCents": 500}
+    assert _failure_line({"label": "Refunds", "detail": "x", "expected": 1, "actual": 2}) == (
+        "Refunds: expected 1, observed 2."
+    )
+    assert _failure_line(
+        {"label": "Rows", "detail": "x", "expected": [existing, order], "actual": [existing, order, order]}
+    ) == 'Rows: expected 2 items, observed 3. Extra: {"id":"order_1","customerId":"customer_7","totalCents":500}.'
+    assert _failure_line({"label": "Rows", "detail": "x", "expected": [existing, order], "actual": [existing]}) == (
+        'Rows: expected 2 items, observed 1. Missing: {"id":"order_1","customerId":"customer_7","totalCents":500}.'
+    )

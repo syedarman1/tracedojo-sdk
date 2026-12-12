@@ -42,7 +42,7 @@ tracedojo explain .tracedojo/demo-<id>/before.json
 their expected and actual values, the faults TraceDojo injected (which the agent
 never sees), what the agent saw, and what changed, including whether the agent
 received the result of each committed write. It prints the same text as
-`npx tracedojo@0.8.2 explain` for the same report. `tracedojo --version` prints the
+`npx tracedojo@0.8.3 explain` for the same report. `tracedojo --version` prints the
 installed version.
 
 ## Test your agent

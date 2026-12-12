@@ -61,6 +61,19 @@ test('ten starters pass reached faults and catch unsafe retries', async () => {
         pathToFileURL(join(dir, 'broken.mjs')).href
       );
       const failed = await runWorkflow(input, unsafe);
+      if (world.id !== 'calendar') {
+        // The README names the scenarios the documented break fails.
+        const failing = failed.runs
+          .filter((r) => r.status === 'failed')
+          .map((r) => r.scenario.id);
+        assert.deepEqual(failing, ['lost-confirmation', 'malformed'], world.id);
+        const readme = await readFile(join(dir, 'README.md'), 'utf8');
+        assert.match(
+          readme,
+          /The lost-confirmation and malformed-response scenarios fail\./,
+          world.id,
+        );
+      }
       assert.equal(failed.baseline.status, 'passed', world.id);
       assert.equal(failed.runs[0]!.status, 'failed', world.id);
       assert.equal(failed.runs[0]!.metrics.mutations, 2, world.id);
@@ -157,4 +170,16 @@ test('starter check names are plain English, not raw state fields', async () => 
         raw.push(`${world.id}: ${check.label}`);
   }
   assert.deepEqual(raw, []);
+});
+
+test('starter check names use the same unit as the values they check (cents)', async () => {
+  const { worldFiles } = await import('../packages/sdk/src/worlds.js');
+  const dollars: string[] = [];
+  for (const world of starterWorlds) {
+    const files = await worldFiles(world.id);
+    if (!files['workflow.json']) continue;
+    for (const check of JSON.parse(files['workflow.json']).checks ?? [])
+      if (/\$\d/.test(check.label)) dollars.push(`${world.id}: ${check.label}`);
+  }
+  assert.deepEqual(dollars, []);
 });
