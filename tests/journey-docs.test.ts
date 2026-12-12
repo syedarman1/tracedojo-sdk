@@ -133,3 +133,32 @@ test('journey docs: a block after "In Python:" or with pip install is Python', (
   );
   assert.deepEqual(unpinned.map((u: { line: number }) => u.line), [14]);
 });
+
+test('journey docs: a "JavaScript only" sentence split across lines is read as one claim', () => {
+  const doc = [
+    'Intro.',
+    '',
+    '`init` templates, the service simulations, `matrix`, and `proxy` are JavaScript',
+    'only for now.',
+    'A Python agent can still use `proxy`.',
+  ].join('\n');
+  const { claims } = readDoc('docs/X.md', doc);
+  assert.deepEqual(
+    claims.map((c: { kind: string; line: number; commands?: string[] }) => [
+      c.kind,
+      c.line,
+      c.commands,
+    ]),
+    [['js-only', 3, ['init', 'matrix', 'proxy']]],
+  );
+});
+
+test('journey docs: a "JavaScript only" claim covers only its own clause', () => {
+  const doc =
+    'Its `init` has two starters; the service simulations, `matrix`, and `proxy` are JavaScript only for now.';
+  const { claims } = readDoc('docs/X.md', doc);
+  assert.deepEqual(
+    claims.map((c: { commands?: string[] }) => c.commands),
+    [['matrix', 'proxy']],
+  );
+});

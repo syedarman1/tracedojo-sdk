@@ -66,8 +66,9 @@ tracedojo init
 tracedojo test --config dojo/workflow.json --adapter dojo/adapter.py --out .tracedojo/first-report.json
 ```
 
-`init` templates, the service simulations, `matrix`, and `proxy` are JavaScript
-only for now.
+Python `init` has two starters, booking (the default) and `--template scripted-model`.
+The other starter templates, the service simulations, `matrix`, and `proxy` are
+JavaScript only for now.
 A Python agent can still use `proxy`, which runs any agent command. Reports from
 either SDK can be imported, uploaded, or compared against each other. The
 [Python SDK README](https://github.com/syedarman1/tracedojo-sdk/tree/main/packages/python#readme)
