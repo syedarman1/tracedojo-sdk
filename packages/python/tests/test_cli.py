@@ -233,3 +233,43 @@ def test_failure_line_names_the_extra_item_in_long_lists():
     assert _failure_line({"label": "Rows", "detail": "x", "expected": [existing, order], "actual": [existing]}) == (
         'Rows: expected 2 items, observed 1. Missing: {"id":"order_1","customerId":"customer_7","totalCents":500}.'
     )
+
+
+def _as_uvx(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
+    import tracedojo
+
+    monkeypatch.setenv("UV", "/usr/local/bin/uv")
+    monkeypatch.setattr(sys, "prefix", "/home/me/.cache/uv/archive-v0/abc123")
+    monkeypatch.chdir(tmp_path)
+    return f"uvx tracedojo@{tracedojo.__version__}"
+
+
+def test_hints_use_the_uvx_command_when_run_through_uvx(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys):
+    from tracedojo.cli import main
+
+    uvx = _as_uvx(monkeypatch, tmp_path)
+    assert main(["demo", "--out", "demo"]) == 0
+    printed = capsys.readouterr().out
+    assert f"  {uvx} explain demo/before.json" in printed
+    assert main(["init"]) == 0
+    assert f"Run it: {uvx} test" in capsys.readouterr().out
+
+
+def test_uvx_scripted_starter_without_openai_says_with_openai(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys):
+    from tracedojo import cli as module
+
+    uvx = _as_uvx(monkeypatch, tmp_path)
+    monkeypatch.setattr(module, "_importable", lambda name: False)
+    assert module.main(["init", "--template", "scripted-model"]) == 0
+    printed = capsys.readouterr().out
+    assert "pip install" not in printed
+    assert f"Run it: {uvx.replace('uvx ', 'uvx --with openai ')} test" in printed
+
+
+def test_hints_stay_plain_outside_uvx(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys):
+    from tracedojo.cli import main
+
+    monkeypatch.delenv("UV", raising=False)
+    monkeypatch.chdir(tmp_path)
+    assert main(["init"]) == 0
+    assert "Run it: tracedojo test" in capsys.readouterr().out

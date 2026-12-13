@@ -158,7 +158,11 @@ def load_adapter(path: str | Path) -> ModuleType:
             ) from None
         raise TracedojoError(
             f"Could not load the adapter: it imports {package}, which is not installed. "
-            f"Install it, for example: pip install {package.replace('_', '-')}"
+            + (
+                f"Run it with: {_command(package.replace('_', '-'))} test"
+                if _uvx()
+                else f"Install it, for example: pip install {package.replace('_', '-')}"
+            )
         ) from None
     except Exception:
         sys.modules.pop(name, None)
@@ -358,8 +362,8 @@ async def _demo(values: argparse.Namespace) -> int:
 
     print(
         "See what the agent saw and what changed (no account needed):\n"
-        f"  tracedojo explain {shown('before.json')}\n"
-        f"  tracedojo explain {shown('after.json')}\n"
+        f"  {_command()} explain {shown('before.json')}\n"
+        f"  {_command()} explain {shown('after.json')}\n"
         "To browse the reports in a dashboard, see https://tracedojo.com/docs#inspect-and-save-reports"
     )
     return 0
@@ -445,6 +449,21 @@ def _unreached_line(run: dict) -> str:
     )
 
 
+def _uvx() -> bool:
+    """True when uvx launched this CLI from its cache, so a bare `tracedojo` is not installed."""
+    return bool(os.environ.get("UV")) and "archive-v0" in Path(sys.prefix).parts
+
+
+def _command(with_package: Optional[str] = None) -> str:
+    """The command a user should type to run tracedojo again, the way they ran it now."""
+    if not _uvx():
+        return "tracedojo"
+    from . import __version__
+
+    extra = f"--with {with_package} " if with_package else ""
+    return f"uvx {extra}tracedojo@{__version__}"
+
+
 def _init(values: argparse.Namespace) -> int:
     """Copy a bundled starter (by default the booking one) to a new folder."""
     from importlib import resources
@@ -461,12 +480,14 @@ def _init(values: argparse.Namespace) -> int:
     for file in files:
         (target / file).write_text(source.joinpath(file).read_text(encoding="utf-8"), encoding="utf-8")
     print(f"Created {target}/workflow.json and {target}/adapter.py from the {name} starter.")
+    missing = bool(needs) and not _importable(needs)
+    command = _command(needs if missing and _uvx() else None)
     if needs:
-        install = "" if _importable(needs) else f" Install it with: pip install {needs}"
+        install = f" Install it with: pip install {needs}" if missing and not _uvx() else ""
         print(f"Its agent uses the official {needs} client.{install}")
-        print("No key needed: tracedojo test runs it against a scripted stand-in model.")
+        print(f"No key needed: {command} test runs it against a scripted stand-in model.")
     flags = "" if values.out is None else f" --config {target}/workflow.json --adapter {target}/adapter.py"
-    print(f"Run it: tracedojo test{flags}")
+    print(f"Run it: {command} test{flags}")
     print(f"Then replace the simulated tools and agent in {target}/adapter.py with your own.")
     if not needs:
         print(f"No model key yet? See {target}/README.md.")

@@ -12,6 +12,8 @@ The agent needs the `openai` package. Install it next to TraceDojo:
 pip install openai
 ```
 
+With uvx, add `--with openai` instead: `uvx --with openai tracedojo test …`.
+
 Then run it from the folder above this one, with `OPENAI_API_KEY` unset:
 
 ```sh
