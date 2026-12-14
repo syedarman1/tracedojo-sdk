@@ -155,8 +155,9 @@ Without a state probe the result is inconclusive, never a pass.
 
 `server scan` sends invalid input to every read-only tool, plus an unknown tool
 and an unknown method, and prints each input, the reply and the verdict: pass,
-crash, hang, accepted bad input, or (with a state probe and `"allowWrites": true`
-in a sandbox) wrote on rejected input. See
+crash, hang, accepted bad input, or, with a state probe, a read-only tool that
+changed state (and, with `"allowWrites": true` in a sandbox, wrote on rejected
+input). A refusal for an unrelated reason, such as HTTP 401, is inconclusive. See
 [Test your MCP server](https://tracedojo.com/docs#test-your-mcp-server) for the
 config.
 

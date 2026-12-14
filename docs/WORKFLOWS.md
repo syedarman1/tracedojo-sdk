@@ -566,13 +566,19 @@ and values just past `minimum`, `maximum`, `minLength`, `maxLength`,
 `minItems` or `maxItems`. It also calls a tool the server does not list and a
 method the server does not have. Each case gets one verdict:
 
-| Verdict                         | Meaning                                                              |
-| ------------------------------- | -------------------------------------------------------------------- |
-| pass                            | A JSON-RPC error, or a tool result with `isError`, within the timeout |
-| fail: crash                     | The process exited or the connection closed                          |
-| fail: hang                      | No reply within `timeoutMs` (default 10 seconds)                     |
-| fail: accepted bad input        | A success result for input the schema forbids                        |
-| fail: wrote on rejected input   | The server returned an error, but the state probe changed            |
+| Verdict                              | Meaning                                                              |
+| ------------------------------------ | -------------------------------------------------------------------- |
+| pass                                 | The server rejected the input: a tool result with `isError`, or a JSON-RPC error such as `-32602`, within the timeout |
+| fail: crash                          | The process exited, the connection closed, or HTTP 5xx with no JSON-RPC reply |
+| fail: hang                           | No reply within `timeoutMs` (default 10 seconds)                     |
+| fail: accepted bad input             | A success result for input the schema forbids                        |
+| fail: wrote on rejected input        | The server returned an error, but the state probe changed            |
+| fail: read-only tool changed state   | A read-only tool was called and the state probe changed              |
+| inconclusive: refused for an unrelated reason | The server said no for something other than the input: HTTP 401, 403 or 429, a protocol error (`-32020` to `-32022`), or `-32601` for a tool call |
+
+A refusal only counts when it is about the input. A server that answers every
+call with 401 because the scan has no token would otherwise pass everything,
+so those cases are inconclusive and the reason names the status or error code.
 
 Every verdict prints the exact message sent, the reply, and the reason, so you
 can check it by hand. There is no overall score. After a crash or a hang the
@@ -582,9 +588,11 @@ the rest.
 By default invalid input goes only to read-only tools: tools with
 `readOnlyHint: true`, or tools you declare as `read`. Write tools are listed as
 skipped. To scan them too, point the config at a sandbox and set
-`"allowWrites": true`. If the config has a `state.probe`, every write-tool case
-also reads the state before and after the call, and a change after an error
-fails the case.
+`"allowWrites": true`. If the config has a `state.probe`, every case reads the
+state before and after the call. A write tool fails if the state changed after
+an error. A read-only tool also gets one valid call, and it fails if any of its
+calls changed the state, so a tool that claims `readOnlyHint` but writes is
+caught without declaring anything.
 
 ```json
 {
@@ -604,6 +612,14 @@ read from the environment. Relative paths are read against the config's folder.
 
 The scan reads only top-level properties of each `inputSchema`. A pass means the
 server refused that input, not that every input is safe.
+
+Over 2026-07-28 HTTP, a tool parameter marked `x-mcp-header` in its
+`inputSchema` is copied into an `Mcp-Param-{name}` header on every call, as the
+spec requires of clients. Scan, retry and the proxy all do this; TraceDojo
+lists the server's tools first if it has not seen the tool yet. A tool whose
+`x-mcp-header` breaks the spec's rules is left out of the scan and listed as
+skipped with the reason. If a server still answers `-32020` for a header,
+TraceDojo does not list the tools again and retry; the case shows the error.
 
 ### Check that a retried write applies once
 
@@ -646,22 +662,46 @@ server gets a new connection.
 1. **Once:** call the tool, then probe. This is the state to match.
 2. **Lost reply:** call, receive the reply and throw it away, resend the same
    arguments with a new request ID, then probe.
-3. **Dropped connection:** call, close the connection right after sending (the
-   server gets up to `timeoutMs` to finish), reconnect, resend, then probe.
+3. **Dropped connection:** send the call and cut the connection as soon as the
+   request is written, before any reply. Over stdio the request goes into the
+   server's stdin and stdin is then closed, so the server reads the whole
+   request and then end of input, as when a client goes away; it gets up to
+   `timeoutMs` to exit before it is stopped. Over HTTP the socket closes once
+   the request body is sent, without ending the session. TraceDojo then probes
+   until the first call shows (up to `timeoutMs`), reconnects, resends, and
+   probes again.
+
+If the first call never shows in the probe, the run is inconclusive, not a
+pass: the resend would only be a first call. A server that stops work when the
+client goes away, as 2026-07-28 asks over HTTP, gets this result for the
+dropped connection.
 
 Each retry run is compared with "once". By default that means every array length
-and every number in the state. Strings are left out, so random IDs never cause a
-false alarm. List numbers that change on every write, such as timestamps, in
-`ignore`; `*` matches any key or array index. `compare` lists paths that must match
-in full, such as `["/charges/*/status"]`. A failure names the first difference:
+and every number in the state. Strings are left out, so random IDs in values
+never cause a false alarm. An object whose keys are different after the retry,
+such as charges keyed by generated IDs, is compared as a map: by how many
+entries it has, and by the numbers inside its entries, wherever they sit. New
+IDs alone never differ, and a second entry still fails. List numbers that change
+on every write, such as timestamps, in `ignore`; `*` matches any key or array
+index. `compare` lists paths that must match in full, such as
+`["/charges/*/status"]`. A failure names the first difference:
 
 ```text
 FAIL         retry charge lost reply
   After one call /charges had 1 item. After a lost reply and a retry it had 2.
 ```
 
+```text
+FAIL         retry charge lost reply
+  After one call /charges had 1 entry. After a lost reply and a retry it had 2.
+```
+
 A pass names what one call changed and how many values matched. Every case also
-records the exact retry request, its reply, and both states in the `--out` report.
+records the exact retry request and its reply in the `--out` report, with the
+states: `stateReset` right after the reset, `stateBefore` after exactly one
+call (what the run is compared with), `stateBeforeRetry` after the lost first
+call, and `stateAfter` after the retry. `firstReply` keeps what came back for
+the first call, including the reply a lost-reply run threw away.
 
 The check never passes without evidence. With no `state.probe` or `state.reset`,
 every case is inconclusive. If the first call fails, or one call changes nothing
