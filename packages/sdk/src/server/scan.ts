@@ -414,7 +414,7 @@ export const runScan: ServerHandler = async (argv) => {
     report = await scanServer(config, { baseDir, stderr: 'ignore' });
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
-    return 3;
+    return BAD_INPUT;
   }
   process.stdout.write(formatScanReport(report));
   if (args.out) await writeFile(resolve(args.out), `${JSON.stringify(report, null, 2)}\n`);

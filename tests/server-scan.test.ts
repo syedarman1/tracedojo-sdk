@@ -291,6 +291,10 @@ test('tracedojo server scan runs from a config, a command or a URL', async () =>
 
     const bad = await run(['server', 'scan']);
     assert.equal(bad.code, 2);
+
+    // A server that cannot be reached is a setup error, as for server retry.
+    const gone = await run(['server', 'scan', '--url', 'http://127.0.0.1:9/mcp']);
+    assert.equal(gone.code, 2, gone.err + gone.out);
     assert.match(bad.err, /tracedojo server scan/);
   } finally {
     http?.kill();

@@ -163,6 +163,15 @@ test('planning respects tool and fault filters and leaves nothing out when it fi
   );
 });
 
+test('a proxy config that uses the invariants preset still gets a matrix', () => {
+  const { checks: _checks, ...rest } = proxyConfig({ booking: { command: ['node', 'booking-server.mjs'] } });
+  const plan = planProxyMatrix({ ...rest, invariants: true }, bookingTools);
+  assert.equal(plan.config.invariants, true);
+  const config = parseProxyConfig(plan.config);
+  assert.deepEqual(config.checks.map((c) => c.id), ['matches-control', 'extra-calls']);
+  assert.ok(plan.added.length > 0);
+});
+
 test('CLI discovers tools from the real server and writes a new reviewed proxy config', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dojo-discover-cli-'));
   const run = (...args: string[]) =>

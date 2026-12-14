@@ -133,24 +133,32 @@ also available.
 ## Test your MCP server
 
 The other side of the call: does your MCP server charge twice when an agent
-retries? `tracedojo server retry` calls a write tool once, then again after a
-lost reply and after a dropped connection, and compares your real state each time.
-It works over stdio and HTTP, with both the 2026-07-28 spec and the older
-`initialize` handshake.
+retries, or fall over on bad input? `tracedojo server` talks to your server over
+stdio or HTTP, with both the 2026-07-28 spec and the older `initialize`
+handshake. No model needed.
 
 ```sh
-npx tracedojo@0.8.5 server demo                # bundled payments server, buggy then fixed
-npx tracedojo@0.8.5 server retry server.json   # your server, your state probe
+npx tracedojo@0.8.5 server demo                   # bundled payments server, buggy then fixed
+npx tracedojo@0.8.5 server retry server.json      # your server, your state probe
+npx tracedojo@0.8.5 server scan -- node server.mjs
 ```
+
+`server retry` calls a write tool once, then again after a lost reply and after a
+dropped connection, and compares your real state each time:
 
 ```text
 FAIL         retry charge lost reply
   After one call /charges had 1 item. After a lost reply and a retry it had 2.
 ```
 
-Without a state probe the result is inconclusive, never a pass. See
-[Test your MCP server](https://github.com/syedarman1/tracedojo-sdk/blob/main/docs/WORKFLOWS.md#test-your-mcp-server)
-for the config.
+Without a state probe the result is inconclusive, never a pass.
+
+`server scan` sends invalid input to every read-only tool, plus an unknown tool
+and an unknown method, and prints each input, the reply and the verdict: pass,
+crash, hang, accepted bad input, or (with a state probe and `"allowWrites": true`
+in a sandbox) wrote on rejected input. See
+[Test your MCP server](https://tracedojo.com/docs#test-your-mcp-server) for the
+config.
 
 ## Start from a production trace
 
@@ -164,18 +172,6 @@ OpenInference tool spans), and raw JSON: a list of tool calls or an OpenAI or
 Anthropic messages transcript. `replay` runs the recorded calls in one step;
 `import` generates a runnable playback adapter with observed tool signatures and
 review TODOs — a starting point for a real test, not a test of your agent by itself.
-
-## Test your MCP server
-
-```sh
-npx tracedojo@0.8.5 server scan -- node server.mjs
-```
-
-Sends invalid input to every read-only tool, plus an unknown tool and an
-unknown method, and prints each input, the reply and the verdict: pass, crash,
-hang, accepted bad input, or (with a state probe and `"allowWrites": true` in a
-sandbox) wrote on rejected input. See
-[Test your MCP server](https://tracedojo.com/docs#test-your-mcp-server).
 
 ## Real-model evidence
 
