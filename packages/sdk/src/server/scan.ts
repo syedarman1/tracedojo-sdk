@@ -133,13 +133,15 @@ function boundaryCases(key: string, schema: Schema): [string, Json][] {
  * false) and out-of-range boundary values. Each breaks exactly one rule of an
  * otherwise valid input. Only top-level properties are read.
  */
-export function scanCases(tool: Tool): ScanInput[] {
+export function scanCases(tool: Tool, given: JsonObject = {}): ScanInput[] {
   const schema = isObject(tool.inputSchema) ? tool.inputSchema : {};
   const properties = isObject(schema.properties) ? schema.properties : {};
-  const base = validArguments(schema);
+  const built = validArguments(schema);
+  // Arguments from the config win over the ones built from the schema.
+  const base = { ...built, ...given };
   const cases: ScanInput[] = [];
   const add = (name: string, args: JsonObject) => cases.push({ case: name, arguments: args });
-  for (const key of Object.keys(base)) {
+  for (const key of Object.keys(built)) {
     const { [key]: _, ...rest } = base;
     add(`missing required field ${key}`, rest);
   }
@@ -258,7 +260,7 @@ function judge(outcome: Outcome, what: string, expect: Expect): Pick<ServerCase,
 }
 
 /** Judge a valid call to a read-only tool. Only the state probe can fail it, unless it hangs or crashes. */
-function judgeValid(outcome: Outcome): Pick<ServerCase, 'verdict' | 'reason' | 'reply'> {
+function judgeValid(outcome: Outcome, tool: string): Pick<ServerCase, 'verdict' | 'reason' | 'reply'> {
   if (outcome.kind === 'reply') {
     const reply = outcome.message as Json;
     const result = outcome.message.result;
@@ -270,7 +272,13 @@ function judgeValid(outcome: Outcome): Pick<ServerCase, 'verdict' | 'reason' | '
           reason: `the valid call did not succeed (${describe(outcome)}), so it cannot show whether the tool writes.`,
         };
   }
-  if (outcome.kind === 'hang' || outcome.kind === 'crash') return judge(outcome, 'a valid input', 'input');
+  // A valid call may simply be slow; only bad input that hangs is a finding.
+  if (outcome.kind === 'hang')
+    return {
+      verdict: 'inconclusive',
+      reason: `the valid call got no reply within ${outcome.timeoutMs} ms. If ${tool} is slow by design, raise "timeoutMs" and run again.`,
+    };
+  if (outcome.kind === 'crash') return judge(outcome, 'a valid input', 'input');
   if (outcome.kind === 'bad_reply' && outcome.status >= 500) return judge(outcome, 'a valid input', 'input');
   return { verdict: 'inconclusive', reason: `${describe(outcome)}.` };
 }
@@ -368,13 +376,13 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
     }
     const outcome = await send();
     if (expect === 'valid' && !probe) {
-      // No probe: the valid call only tests the base input. Record it only if it hung or crashed.
-      const judged = judgeValid(outcome);
-      if (judged.verdict === 'fail') cases.push({ check: 'scan', tool, case: name, ...judged, sent: outcome.sent as Json });
+      // No probe: the valid call only tests the base input. Record it only if it crashed or got no reply.
+      const judged = judgeValid(outcome, tool);
+      if (judged.verdict === 'fail' || outcome.kind === 'hang') cases.push({ check: 'scan', tool, case: name, ...judged, sent: outcome.sent as Json });
       await recover(outcome);
       return outcome;
     }
-    const judged = expect === 'valid' ? judgeValid(outcome) : judge(outcome, what, expect);
+    const judged = expect === 'valid' ? judgeValid(outcome, tool) : judge(outcome, what, expect);
     const entry: ServerCase = { check: 'scan', tool, case: name, ...judged, sent: outcome.sent as Json };
     if (checkState) {
       try {
@@ -408,6 +416,11 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
     const tools = await client.listTools();
     for (const { tool, reason } of client.rejectedTools)
       skipped.push({ tool, reason: `invalid tool definition, left out as the spec requires: ${reason}` });
+    const unlisted = Object.keys(config.scan?.tools ?? {}).filter((name) => !tools.some((tool) => tool.name === name));
+    if (unlisted.length)
+      throw new Error(
+        `scan.tools names ${unlisted.join(', ')}, which the server does not list. Its tools are: ${tools.map((tool) => tool.name).sort().join(', ')}.`,
+      );
     for (const tool of [...tools].sort((a, b) => a.name.localeCompare(b.name))) {
       const kind = kindOf(config, tool);
       if (kind === 'write' && !config.allowWrites) {
@@ -420,7 +433,8 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
         continue;
       }
       const schema = isObject(tool.inputSchema) ? tool.inputSchema : {};
-      const args = validArguments(schema);
+      const given = config.scan?.tools[tool.name]?.arguments as JsonObject | undefined;
+      const args = { ...validArguments(schema), ...given };
       // Each bad-input case breaks one rule of this base input, so a rejection
       // only means something if the base input is accepted. A read-only tool
       // gets the base input first; with a probe, that call must also leave the
@@ -431,15 +445,16 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
         // Only a real rejection of the input counts; an unrelated refusal (401, 429...) shows on each case.
         if (outcome && judge(outcome, 'a valid input', 'input').verdict === 'pass') refused = describe(outcome);
       }
-      const unbuilt = kind === 'write' ? unbuiltKeywords(schema) : [];
-      for (const input of scanCases(tool)) {
+      // With arguments from the config, the base input is the user's, not built.
+      const unbuilt = kind === 'write' && !given ? unbuiltKeywords(schema) : [];
+      for (const input of scanCases(tool, given)) {
         if (refused) {
           cases.push({
             check: 'scan',
             tool: tool.name,
             case: input.case,
             verdict: 'inconclusive',
-            reason: `could not build a valid input: ${tool.name} refused the base input ${JSON.stringify(args)} (${refused}), so a rejection here would not show which rule the server checked.`,
+            reason: `could not build a valid input: ${tool.name} refused the base input ${JSON.stringify(args)} (${refused}), so a rejection here would not show which rule the server checked. Give ${tool.name} a valid input in "scan": { "tools": { "${tool.name}": { "arguments": {...} } } }.`,
           });
           continue;
         }

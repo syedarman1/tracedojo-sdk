@@ -14,6 +14,7 @@
     "build": "npm run build --workspace @tracedojo/sdk",
     "pretest": "npm run build",
     "test": "tsx --test tests/*.test.ts",
+    "real-servers": "npm run build && node scripts/real-servers.mjs",
     "test:sdk-install": "node scripts/test-sdk-install.mjs",
     "test:npx-install": "node scripts/test-npx-install.mjs",
     "journey": "node scripts/journey.mjs"

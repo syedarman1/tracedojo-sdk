@@ -586,7 +586,7 @@ method the server does not have. Each case gets one verdict:
 | fail: wrote on rejected input        | The server returned an error, but the state probe changed            |
 | fail: read-only tool changed state   | A read-only tool was called and the state probe changed              |
 | inconclusive: refused for an unrelated reason | The server said no for something other than the input: HTTP 401, 403 or 429, a protocol error (`-32020` to `-32022`), or `-32601` for a tool call |
-| inconclusive: could not build a valid input | A read-only tool refused the base input every case is built from, so a refusal would not show which rule the server checked |
+| inconclusive: could not build a valid input | A read-only tool refused the base input every case is built from, so a refusal would not show which rule the server checked. Give the tool a valid input in `scan.tools` |
 
 A refusal only counts when it is about the input. A server that answers every
 call with 401 because the scan has no token would otherwise pass everything,
@@ -619,6 +619,35 @@ not called with the base input, since that call would write. Instead, when
 their schema uses `pattern`, `format`, `anyOf`, `oneOf` or `$ref`, rules the
 base input does not try to follow, each passing case carries a note that the
 server may have refused the base input rather than the case.
+
+The built base input uses placeholders such as `"x"`, which many real tools
+refuse: they need a path that exists, a real URL, or an ID. Give those tools a
+valid input under `scan.tools`, and every case breaks one rule of yours instead:
+
+```json
+{
+  "schemaVersion": "server/1",
+  "id": "files",
+  "server": { "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/tmp/sandbox"] },
+  "scan": {
+    "tools": {
+      "read_text_file": { "arguments": { "path": "/tmp/sandbox/a.txt" } },
+      "list_directory": { "arguments": { "path": "/tmp/sandbox" } }
+    }
+  }
+}
+```
+
+Fields you leave out are still built from the schema. A name the server does
+not list is an error (exit 2) that prints the server's tool names. The
+"could not build a valid input" reason names the tool to add. A valid call
+that gets no reply within `timeoutMs` is inconclusive, not a hang, since the
+tool may simply be slow; raise `timeoutMs` and run again. Bad input that gets
+no reply is still a hang.
+
+With valid inputs for the tools that need them, the official reference servers
+`everything`, `memory`, `filesystem`, `time` and `git` scan with no failures.
+`npm run real-servers` in the TraceDojo repository repeats that run.
 
 If the config has a `state.reset`, the scan runs it once before the server
 starts. It never resets again: a write case the server accepts, under

@@ -618,3 +618,86 @@ test('the scan output says a repeated reason once', async () => {
   for (const c of report.cases.filter((c) => c.tool === 'lookup'))
     assert.match(c.reason, /^could not build a valid input/);
 });
+
+test('scan.tools arguments give a tool a valid input to break', async () => {
+  // lax needs a real email. With one, its limit cases mean something:
+  // it accepts any limit, and it does refuse a bad email.
+  const report = await scanServer(
+    laxConfig({ scan: { tools: { lookup: { arguments: { email: 'a@b.co', limit: 5 } } } } }),
+  );
+  const above = find(report.cases, 'lookup', 'above maximum limit');
+  assert.equal(above.verdict, 'fail', above.reason);
+  assert.match(above.reason, /^accepted bad input: /);
+  assert.deepEqual((above.sent as { params: { arguments: unknown } }).params.arguments, { email: 'a@b.co', limit: 11 });
+  assert.equal(find(report.cases, 'lookup', 'wrong type email').verdict, 'pass');
+  assert.equal(find(report.cases, 'lookup', 'missing required field email').verdict, 'pass');
+  assert.ok(!report.cases.some((c) => c.verdict === 'inconclusive'));
+
+  // Without them, the refusal says where to put a valid input.
+  const bare = await scanServer(laxConfig());
+  assert.match(
+    find(bare.cases, 'lookup', 'wrong type email').reason,
+    /Give lookup a valid input in "scan": \{ "tools": \{ "lookup": \{ "arguments": \{\.\.\.\} \} \} \}\.$/,
+  );
+  // Arguments for a tool the server does not list are a config mistake.
+  await assert.rejects(
+    scanServer(laxConfig({ scan: { tools: { nope: { arguments: {} } } } })),
+    /scan\.tools names nope, which the server does not list/,
+  );
+});
+
+test('scanCases keeps optional arguments you give and only drops required fields', () => {
+  const cases = scanCases(
+    {
+      name: 'read',
+      inputSchema: {
+        type: 'object',
+        properties: { path: { type: 'string' }, head: { type: 'integer', minimum: 1 } },
+        required: ['path'],
+      },
+    },
+    { path: '/tmp/a.txt', head: 3 },
+  );
+  const by = Object.fromEntries(cases.map((c) => [c.case, c.arguments]));
+  assert.deepEqual(by['missing required field path'], { head: 3 });
+  assert.ok(!('missing required field head' in by));
+  assert.deepEqual(by['below minimum head'], { path: '/tmp/a.txt', head: 0 });
+  assert.deepEqual(by['wrong type path'], { path: 12345, head: 3 });
+});
+
+test('a valid call that outlasts timeoutMs is inconclusive, not a hang', async () => {
+  const { dir } = await scratch();
+  try {
+    const script = join(dir, 'slow.mjs');
+    await writeFile(
+      script,
+      `import { createInterface } from 'node:readline';
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+const tools = [{ name: 'report', inputSchema: { type: 'object', properties: { n: { type: 'integer' } }, required: ['n'] }, annotations: { readOnlyHint: true } }];
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  if (method === 'initialize') return send({ jsonrpc: '2.0', id, result: { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'slow' } } });
+  if (method === 'tools/list') return send({ jsonrpc: '2.0', id, result: { tools } });
+  if (method === 'tools/call' && params.name === 'report') {
+    if (!Number.isInteger(params.arguments?.n)) return send({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: 'n must be an integer' }] } });
+    return void setTimeout(() => send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'done' }] } }), 900);
+  }
+  send({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found' } });
+});
+`,
+    );
+    const report = await scanServer(
+      parseServerConfig({ schemaVersion: 'server/1', id: 'slow', server: { command: [process.execPath, script] }, timeoutMs: 300 }),
+    );
+    const valid = find(report.cases, 'report', 'valid input');
+    assert.equal(valid.verdict, 'inconclusive', valid.reason);
+    assert.equal(
+      valid.reason,
+      'the valid call got no reply within 300 ms. If report is slow by design, raise "timeoutMs" and run again.',
+    );
+    assert.ok(!report.cases.some((c) => c.verdict === 'fail'), JSON.stringify(report.cases.map((c) => [c.case, c.verdict])));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
