@@ -332,3 +332,64 @@ test('tracedojo server scan exits 2 and stops the server when it never answers',
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('scan counts only a real rejection of the input as a pass', async (t) => {
+  const { createServer } = await import('node:http');
+  let mode = '';
+  const server = createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => (body += chunk));
+    request.on('end', () => {
+      const { id, method } = JSON.parse(body);
+      const reply = (status: number, message?: object, headers: Record<string, string> = {}) => {
+        response.writeHead(status, { ...(message ? { 'content-type': 'application/json' } : {}), ...headers });
+        response.end(message ? JSON.stringify({ jsonrpc: '2.0', id, ...message }) : undefined);
+      };
+      if (method === 'server/discover') return reply(400);
+      if (method === 'initialize')
+        return reply(200, { result: { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'refuser' } } });
+      if (id === undefined) return reply(202);
+      if (method === 'tools/list')
+        return reply(200, {
+          result: {
+            tools: [{ name: 'echo', inputSchema: { type: 'object', properties: { n: { type: 'integer' } }, required: ['n'] }, annotations: { readOnlyHint: true } }],
+          },
+        });
+      if (method !== 'tools/call') return reply(404, { error: { code: -32601, message: 'Method not found' } });
+      if (mode === 'auth') return reply(401, { error: { code: -32001, message: 'Unauthorized' } });
+      if (mode === 'rate') return reply(429);
+      if (mode === 'forbidden') return reply(403);
+      if (mode === 'header') return reply(400, { error: { code: -32020, message: 'Header mismatch' } });
+      if (mode === 'no-method') return reply(200, { error: { code: -32601, message: 'Method not found' } });
+      return reply(200, { error: { code: -32602, message: 'Invalid params: n is required' } });
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => server.close());
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/mcp`;
+  const scan = async (next: string) => {
+    mode = next;
+    return scanServer(
+      parseServerConfig({ schemaVersion: 'server/1', id: 'refuser', server: { url }, timeoutMs: 2000 }),
+    );
+  };
+
+  const genuine = await scan('invalid');
+  assert.equal(find(genuine.cases, 'echo', 'missing required field n').verdict, 'pass');
+  assert.equal(find(genuine.cases, '(server)', 'unknown method').verdict, 'pass');
+
+  for (const [next, reason] of [
+    ['auth', /^the server refused for an unrelated reason: HTTP 401/],
+    ['rate', /^the server refused for an unrelated reason: HTTP 429/],
+    ['forbidden', /^the server refused for an unrelated reason: HTTP 403/],
+    ['header', /^the server refused for an unrelated reason: error -32020/],
+    ['no-method', /^the server refused for an unrelated reason: error -32601/],
+  ] as const) {
+    const report = await scan(next);
+    const missing = find(report.cases, 'echo', 'missing required field n');
+    assert.equal(missing.verdict, 'inconclusive', `${next}: ${missing.reason}`);
+    assert.match(missing.reason, reason);
+    // The unknown method case still passes on its -32601.
+    assert.equal(find(report.cases, '(server)', 'unknown method').verdict, 'pass');
+  }
+});

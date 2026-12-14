@@ -22,13 +22,13 @@ export type Era = 'modern' | 'legacy';
 export const MODERN_VERSION = '2026-07-28';
 export const LEGACY_VERSION = '2025-11-25';
 /** HeaderMismatch, MissingRequiredClientCapability, UnsupportedProtocolVersion. */
-const MODERN_ERRORS = new Set([-32020, -32021, -32022]);
+export const MODERN_ERRORS = new Set([-32020, -32021, -32022]);
 const META = 'io.modelcontextprotocol/';
 
 /** What happened to one request. `sent` is the exact message that went out. */
 export type Outcome =
-  /** The server answered: `message` has a `result` or an `error`. */
-  | { kind: 'reply'; sent: Message; message: Message; ms: number }
+  /** The server answered: `message` has a `result` or an `error`. status: the HTTP status, over HTTP. */
+  | { kind: 'reply'; sent: Message; message: Message; ms: number; status?: number }
   /** The server answered, and the reply was thrown away on purpose. */
   | { kind: 'lost'; sent: Message; message: Message }
   /** No answer within the timeout. */
@@ -142,13 +142,19 @@ export class McpClient {
       this.#child = undefined;
     }
     const channel = this.#channel;
-    channel.onMessage = (message) => {
+    channel.onMessage = (message, status) => {
       const pending = this.#take(message.id);
       if (!pending) return;
       pending.settle(
         pending.drop
           ? { kind: 'lost', sent: pending.sent, message }
-          : { kind: 'reply', sent: pending.sent, message, ms: Date.now() - pending.started },
+          : {
+              kind: 'reply',
+              sent: pending.sent,
+              message,
+              ms: Date.now() - pending.started,
+              ...(status === undefined ? {} : { status }),
+            },
       );
     };
     channel.onClose = () => {

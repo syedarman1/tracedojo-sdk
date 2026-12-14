@@ -6,7 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { boundedJson, type Json } from '../schema.js';
 import { expandRecord } from '../proxy/config.js';
-import { connectServer, describe, type McpClient, type Outcome, type Tool } from './client.js';
+import { connectServer, describe, MODERN_ERRORS, type McpClient, type Outcome, type Tool } from './client.js';
 import { parseServerConfig, type ServerConfig } from './config.js';
 import {
   BAD_INPUT,
@@ -185,17 +185,44 @@ function canonical(value: Json): string {
   return JSON.stringify(value);
 }
 
-/** Judge one outcome of a request that should be rejected. */
-function judge(outcome: Outcome, what: string): Pick<ServerCase, 'verdict' | 'reason' | 'reply'> {
+/** What a case sends: bad input to a listed tool, an unknown tool name, or an unknown method. */
+type Expect = 'input' | 'unknown tool' | 'unknown method';
+
+/** HTTP statuses a server can reject bad input with. Others (401, 403, 429...) are about something else. */
+const rejectionStatus = (status: number) => [200, 400, 404, 422].includes(status) || status >= 500;
+
+const unrelated = (detail: string): Pick<ServerCase, 'verdict' | 'reason'> => ({
+  verdict: 'inconclusive',
+  reason: `the server refused for an unrelated reason: ${detail}, so this says nothing about how it handles the input.`,
+});
+
+/**
+ * Judge one outcome of a request that should be rejected. Only a rejection
+ * of the input passes: a tool result with isError, or a JSON-RPC error that
+ * is not a protocol error (-32020 to -32022) and did not come with an HTTP
+ * status such as 401, 403 or 429. -32601 (method not found) counts only for
+ * the unknown tool and unknown method cases.
+ */
+function judge(outcome: Outcome, what: string, expect: Expect): Pick<ServerCase, 'verdict' | 'reason' | 'reply'> {
   switch (outcome.kind) {
     case 'reply': {
       const message = outcome.message;
       const reply = message as Json;
-      if (isObject(message.error))
-        return { verdict: 'pass', reply, reason: `rejected: the server answered with ${describe(outcome)}.` };
+      const http = outcome.status !== undefined && !rejectionStatus(outcome.status) ? `HTTP ${outcome.status}` : undefined;
+      const error = isObject(message.error) ? message.error : undefined;
+      if (error) {
+        const code = error.code as number;
+        const detail = describe(outcome);
+        if (http) return { ...unrelated(`${http} (${detail})`), reply };
+        if (MODERN_ERRORS.has(code) || (code === -32601 && expect === 'input'))
+          return { ...unrelated(detail), reply };
+        return { verdict: 'pass', reply, reason: `rejected: the server answered with ${detail}.` };
+      }
       const result = message.result;
       if (isObject(result) && result.isError === true)
-        return { verdict: 'pass', reply, reason: 'rejected: the server returned a tool result with isError: true.' };
+        return http
+          ? { ...unrelated(`${http} with an isError result`), reply }
+          : { verdict: 'pass', reply, reason: 'rejected: the server returned a tool result with isError: true.' };
       return {
         verdict: 'fail',
         reply,
@@ -209,7 +236,7 @@ function judge(outcome: Outcome, what: string): Pick<ServerCase, 'verdict' | 're
     case 'bad_reply':
       return outcome.status >= 500
         ? { verdict: 'fail', reason: `crash: HTTP ${outcome.status} without a JSON-RPC reply, so the server threw instead of returning an error.` }
-        : { verdict: 'pass', reason: `rejected: HTTP ${outcome.status} without a JSON-RPC reply.` };
+        : unrelated(`HTTP ${outcome.status} without a JSON-RPC reply`);
     case 'lost':
     case 'closed':
       return { verdict: 'inconclusive', reason: `${describe(outcome)}.` };
@@ -274,6 +301,7 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
     what: string,
     send: () => Promise<Outcome>,
     checkState: boolean,
+    expect: Expect = 'input',
   ) => {
     if (down) {
       cases.push({
@@ -293,7 +321,7 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
       return;
     }
     const outcome = await send();
-    const judged = judge(outcome, what);
+    const judged = judge(outcome, what, expect);
     const entry: ServerCase = { check: 'scan', tool, case: name, ...judged, sent: outcome.sent as Json };
     if (checkState) {
       try {
@@ -338,8 +366,8 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
         );
     }
     const unknown = 'tracedojo_unknown_tool';
-    await attempt(unknown, 'unknown tool', 'a tool name the server does not list', () => client.callTool(unknown, {}), false);
-    await attempt('(server)', 'unknown method', 'a method the server does not have', () => client.request('tracedojo/unknown_method', {}), false);
+    await attempt(unknown, 'unknown tool', 'a tool name the server does not list', () => client.callTool(unknown, {}), false, 'unknown tool');
+    await attempt('(server)', 'unknown method', 'a method the server does not have', () => client.request('tracedojo/unknown_method', {}), false, 'unknown method');
   } finally {
     await client.close({ graceMs: 0 }).catch(() => undefined);
   }

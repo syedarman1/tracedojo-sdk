@@ -14,7 +14,8 @@ export type Message = { [key: string]: Json };
 export interface Channel {
   send(message: Message): void;
   close(): void;
-  onMessage: (message: Message) => void;
+  /** status: the HTTP status of the response that carried the message, over HTTP. */
+  onMessage: (message: Message, status?: number) => void;
   onClose: () => void;
 }
 
@@ -151,7 +152,7 @@ function modernHeaders(message: Message): Record<string, string> {
 
 /** A streamable-HTTP MCP client connection. Server-initiated requests need a GET stream and are not relayed. */
 export class HttpChannel implements Channel {
-  onMessage: (message: Message) => void = () => undefined;
+  onMessage: (message: Message, status?: number) => void = () => undefined;
   onClose: () => void = () => undefined;
   /**
    * When set, a request that got no reply calls this instead of receiving a
@@ -213,7 +214,7 @@ export class HttpChannel implements Channel {
               typeof result.protocolVersion === 'string'
             )
               this.#protocol = result.protocolVersion;
-            this.onMessage(item);
+            this.onMessage(item, response.status);
           }
         }
         if (!answered && message.id !== undefined && message.method)
