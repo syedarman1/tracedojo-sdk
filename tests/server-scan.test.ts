@@ -301,3 +301,34 @@ test('tracedojo server scan runs from a config, a command or a URL', async () =>
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('tracedojo server scan exits 2 and stops the server when it never answers', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tracedojo-silent-'));
+  try {
+    const pidFile = join(dir, 'pid');
+    const path = join(dir, 'server.json');
+    await writeFile(
+      path,
+      JSON.stringify({
+        schemaVersion: 'server/1',
+        id: 'silent',
+        server: { command: [process.execPath, join(fixtures, 'silent-server.mjs')], env: { PID_FILE: pidFile } },
+        timeoutMs: 400,
+      }),
+    );
+    const started = Date.now();
+    const result = await Promise.race([
+      run(['server', 'scan', path]),
+      new Promise<undefined>((done) => setTimeout(done, 8000)),
+    ]);
+    assert.ok(result, 'tracedojo server scan did not exit');
+    assert.equal(result.code, 2, result.err + result.out);
+    assert.match(result.err, /did not complete initialize/);
+    // Discover (400 ms) and initialize (400 ms), plus the stop and node start-up.
+    assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
+    const pid = Number(await readFile(pidFile, 'utf8'));
+    assert.throws(() => process.kill(pid, 0));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

@@ -234,3 +234,19 @@ test('CLI discovers tools from the real server and writes a new reviewed proxy c
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('discovery stops a server that never answers and reports it', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'tracedojo-silent-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const pidFile = join(dir, 'pid');
+  await assert.rejects(
+    discoverProxyTools(
+      { servers: { silent: { command: [process.execPath, resolve('tests/fixtures/server/silent-server.mjs')], env: { PID_FILE: pidFile } } } },
+      dir,
+      { timeoutMs: 300 },
+    ),
+    /Could not list the tools of server "silent"/,
+  );
+  const pid = Number(await readFile(pidFile, 'utf8'));
+  assert.throws(() => process.kill(pid, 0));
+});

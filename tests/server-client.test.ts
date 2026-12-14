@@ -192,3 +192,27 @@ test('fixed fixtures validate before writing and keep read-only tools honest', a
   assert.equal(client.exited, false);
   assert.match(await readFile(file, 'utf8'), /charges/);
 });
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+test('a failed handshake stops the server process it started', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'tracedojo-silent-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const pidFile = join(dir, 'pid');
+  await assert.rejects(
+    connectServer(
+      { command: [process.execPath, join(fixtures, 'silent-server.mjs')], env: { PID_FILE: pidFile } },
+      { timeoutMs: 300 },
+    ),
+    /did not complete initialize/,
+  );
+  const pid = Number(await readFile(pidFile, 'utf8'));
+  assert.equal(alive(pid), false, 'the silent server is still running');
+});

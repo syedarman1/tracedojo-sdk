@@ -179,7 +179,13 @@ export class McpClient {
         settle();
       });
     };
-    await this.#handshake();
+    try {
+      await this.#handshake();
+    } catch (error) {
+      // Stop what open() started, so a server that never answers cannot keep the process alive.
+      await this.close({ graceMs: 0 }).catch(() => undefined);
+      throw error;
+    }
   }
 
   async #handshake() {
