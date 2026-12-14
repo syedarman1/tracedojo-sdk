@@ -7,6 +7,11 @@ TraceDojo runs your agent against tools you simulate. It injects a controlled
 failure, records both visible responses and committed state, and checks the result.
 The SDK runs locally or in CI; the dashboard inspects its reports.
 
+Already have an agent? Install the SDK below, then go to
+[Connect your agent](#connect-your-agent) to route its tool calls through
+TraceDojo, or [Test an unmodified agent through the proxy](#test-an-unmodified-agent-through-the-proxy)
+if you would rather not change its code.
+
 ## Install in your own repository
 
 Use Node 22.23.1 or later (the repository itself pins 22.23.1).
@@ -45,7 +50,8 @@ expected and actual values; the faults TraceDojo injected, which the agent never
 sees, with any real response a fault kept from the agent; what the agent saw; and
 what the tools actually changed, saying for each committed write whether the
 agent received its result. No account is needed. To browse them in a dashboard, import both in the
-Workflows page. This scripted demo requires no model key or repository
+Workflows page: on tracedojo.com, sign in first (a new email creates a free account), then open a
+project's Workflows page. This scripted demo requires no model key or repository
 checkout.
 
 ### Python
@@ -111,7 +117,8 @@ that local copy instead (see Troubleshooting).
    It exits 1. Two scenarios fail, and each leaves two bookings: lost confirmation
    and malformed response. The control and the other three scenarios still pass.
    The report is still saved.
-4. Import the passing and broken reports on the Workflows page. In the broken
+4. Import the passing and broken reports on the Workflows page (on tracedojo.com,
+   sign in and open a project first). In the broken
    report, select lost confirmation, expand **Exactly one booking**, and open
    its supporting events. The evaluator shows that the first write committed
    even though confirmation was lost. Malformed response fails that same check.
