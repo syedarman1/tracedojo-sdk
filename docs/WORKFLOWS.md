@@ -609,6 +609,43 @@ cancellation, timeout, or execution-contract issue stops remaining suites. The
 index distinguishes completed reports, tools that were not called, errors
 without reports, and suites not run. Completed reports survive later failures.
 
+### Generate proxy scenarios from your live servers
+
+For the proxy, the tools come from your real MCP servers instead of an adapter.
+`--discover` connects to every server in the proxy config, asks each for its tool
+list, and writes a new proxy config with the tool kinds and fault scenarios filled in:
+
+```sh
+npx tracedojo@0.8.5 matrix dojo/proxy.json --discover
+# Review dojo/proxy.matrix.json, then run it:
+npx tracedojo@0.8.5 proxy --config dojo/proxy.matrix.json --out proxy-report.json
+```
+
+Discovery sends `tools/list` and nothing else, so no tool runs. It speaks both
+MCP eras: `server/discover` for servers on the 2026-07-28 spec, and `initialize`
+for older ones. `${NAME}` in `env` and `headers` is read from your environment as
+the proxy does, and written back to the new file unexpanded.
+
+A tool with `readOnlyHint: true` is a read tool. Every other tool, including one
+with no annotations, is a write tool, the safe default. A kind you already
+declared in `tools` wins over the hint. The hint is the server's own claim: a
+tool that says it is read-only but changes data still gets read faults, and the
+proxy marks that run inconclusive (`tool_contract`) when it sees the state change.
+Declare the tool `write` to test it as one.
+
+Scenarios follow the table above, and `--tools` and `--faults` filter them the
+same way. Your hand-written scenarios stay first, including model faults, and a
+generated case is skipped when one of them already covers that tool and fault. A
+proxy config holds 10 scenarios, so the generated cases take turns: every tool
+gets one, write tools first, before any tool gets a second. Cases that do not fit
+are listed by name, never dropped silently. Run again with `--tools` or `--faults`
+and a new `--out` to cover them.
+
+The new file goes next to the source config (default `<name>.matrix.json`),
+because its relative commands resolve against that folder. It never overwrites a
+file, and the source config is not changed. Tool names outside letters, digits,
+`_` and `-` are listed and skipped.
+
 ### Adapter contract
 
 `workflow.json` defines the task, initial state, checks, and fault scenarios.
