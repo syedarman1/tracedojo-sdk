@@ -36,6 +36,15 @@ export const serverConfigSchema = z.strictObject({
   allowWrites: z.boolean().default(false),
   /** How long each request may take before it counts as a hang. */
   timeoutMs: z.number().int().min(1).max(600_000).default(10_000),
+  /**
+   * A valid input for a tool, when the one the scan builds from the schema is
+   * refused: a real path, URL or ID. Every bad-input case breaks one rule of it.
+   */
+  scan: z
+    .strictObject({
+      tools: z.record(toolName, z.strictObject({ arguments: z.record(z.string(), z.json()) })),
+    })
+    .optional(),
   retry: z
     .strictObject({
       tools: z.record(
