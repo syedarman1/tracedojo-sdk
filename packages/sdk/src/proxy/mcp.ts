@@ -80,7 +80,7 @@ export class LineChannel implements Channel {
 
 export function spawnStdio(
   command: string[],
-  options: { cwd: string; env: NodeJS.ProcessEnv; stderr: 'inherit' | 'ignore' },
+  options: { cwd: string; env: NodeJS.ProcessEnv; stderr: 'inherit' | 'ignore' | 'pipe' },
 ): { channel: LineChannel; child: ChildProcess } {
   const child = spawn(command[0]!, command.slice(1), {
     cwd: options.cwd,

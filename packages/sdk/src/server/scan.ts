@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Syed Arman
 
-import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { boundedJson, type Json } from '../schema.js';
+import { runStateCommand } from '../state-command.js';
 import { expandRecord } from '../proxy/config.js';
 import { connectServer, describe, MODERN_ERRORS, type McpClient, type Outcome, type Tool } from './client.js';
-import { parseServerConfig, type ServerConfig } from './config.js';
+import { parseServerConfig, serverConfigError, type ServerConfig } from './config.js';
 import {
   BAD_INPUT,
   formatServerReport,
@@ -187,13 +187,6 @@ function kindOf(config: ServerConfig, tool: Tool): 'read' | 'write' {
   return isObject(tool.annotations) && tool.annotations.readOnlyHint === true ? 'read' : 'write';
 }
 
-function runCommand(command: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<string> {
-  return new Promise((done, fail) =>
-    execFile(command[0]!, command.slice(1), { cwd, env, timeout: 60000, maxBuffer: 2_000_000 }, (error, stdout) =>
-      error ? fail(new Error(`State command failed: ${command[0]}`)) : done(stdout),
-    ),
-  );
-}
 
 /** Keys sorted, so two probes compare by content, not key order. */
 function canonical(value: Json): string {
@@ -307,7 +300,7 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
   const probe = state
     ? async (): Promise<Json> => {
         const parsed: unknown = JSON.parse(
-          await runCommand(state.probe, resolve(base, state.cwd ?? '.'), stateEnv),
+          await runStateCommand(state.probe, resolve(base, state.cwd ?? '.'), stateEnv),
         );
         if (!isObject(parsed)) throw new Error('The state probe must print one JSON object.');
         boundedJson(parsed, 100000);
@@ -317,7 +310,7 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
 
   // Start from a known state, before the server starts. Scan never resets
   // again: a write case that is accepted leaves its write behind.
-  if (state?.reset) await runCommand(state.reset, resolve(base, state.cwd ?? '.'), stateEnv);
+  if (state?.reset) await runStateCommand(state.reset, resolve(base, state.cwd ?? '.'), stateEnv);
   const client: McpClient = await connectServer(spec, {
     timeoutMs: config.timeoutMs,
     baseDir: base,
@@ -539,7 +532,8 @@ export const runScan: ServerHandler = async (argv) => {
         server: args.url ? { url: args.url } : { command: args.command },
       });
   } catch (error) {
-    console.error(`${error instanceof Error ? error.message : String(error)}\n${scanUsage}`);
+    const config = serverConfigError(error);
+    console.error(config ?? `${error instanceof Error ? error.message : String(error)}\n${scanUsage}`);
     return BAD_INPUT;
   }
   const out = await reserveOut(args.out);

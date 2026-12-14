@@ -2,6 +2,7 @@
 // Copyright 2026 Syed Arman
 
 import { z } from 'zod';
+import { describeIssues } from '../issues.js';
 import { boundedJson } from '../schema.js';
 import { proxyServerSchema } from '../proxy/config.js';
 
@@ -56,4 +57,15 @@ export type ServerConfig = z.infer<typeof serverConfigSchema>;
 export function parseServerConfig(input: unknown): ServerConfig {
   boundedJson(input, 500000);
   return serverConfigSchema.parse(input);
+}
+
+/**
+ * What went wrong reading a server config, for the terminal: the field and
+ * the rule it broke ("unknown field 'bogus'"), never the values in it.
+ */
+export function serverConfigError(error: unknown): string | undefined {
+  if (error instanceof z.ZodError) return `Invalid server config: ${describeIssues(error).join('; ')}.`;
+  if (error instanceof SyntaxError) return 'The server config is not valid JSON.';
+  if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'The server config file was not found.';
+  return undefined;
 }

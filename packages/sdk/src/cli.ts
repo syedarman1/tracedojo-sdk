@@ -45,6 +45,8 @@ import {
 } from "./model/server.js";
 import { explainFailures } from "./mcp/explain.js";
 import { failureLine as lineFor } from "./failure-line.js";
+import { describeIssues } from "./issues.js";
+import { ZodError } from "zod";
 import { connectStdio, DEFAULT_PROXY_PORT, runProxy } from "./proxy/run.js";
 import { runServerCli } from "./server/cli.js";
 import {
@@ -730,14 +732,19 @@ async function main() {
 }
 
 main().catch((error: unknown) => {
-  // Schema validation errors can contain customer inputs; never print them.
+  // Schema validation errors can contain customer inputs; print only where
+  // the input is wrong and the rule it broke, never the values.
   const exists = (error as { code?: string; path?: string } | null)?.code;
+  const generic =
+    "Invalid input or output. Check the file paths, JSON, and workflow contract.";
   const safe =
     exists === "EEXIST"
       ? existingOutput((error as { path?: string }).path)
-      : error instanceof Error && error.constructor === Error
-        ? error.message
-        : "Invalid input or output. Check the file paths, JSON, and workflow contract.";
+      : error instanceof ZodError
+        ? [generic, ...describeIssues(error).map((line) => `  ${line}`)].join("\n")
+        : error instanceof Error && error.constructor === Error
+          ? error.message
+          : generic;
   console.error(safe);
   process.exitCode = 2;
 });

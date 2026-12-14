@@ -122,6 +122,9 @@ export class McpClient {
   #nextId = 1;
   #closing = false;
   #dead: string | undefined;
+  /** The end of the server's stderr, for start-up errors. */
+  #stderr = '';
+  #spawnError: NodeJS.ErrnoException | undefined;
 
   constructor(
     readonly spec: ProxyServer,
@@ -149,7 +152,16 @@ export class McpClient {
       const { channel, child } = spawnStdio(spec.command, {
         cwd: resolve(this.options.baseDir ?? process.cwd(), spec.cwd ?? '.'),
         env: { ...process.env, ...spec.env },
-        stderr: this.options.stderr ?? 'ignore',
+        stderr: 'pipe',
+      });
+      this.#stderr = '';
+      this.#spawnError = undefined;
+      // Before spawnStdio's own listener, which closes the channel.
+      child.prependOnceListener('error', (error) => (this.#spawnError = error));
+      // Keep the tail for start-up errors, and pass it on when asked to.
+      child.stderr?.on('data', (chunk: Buffer) => {
+        this.#stderr = (this.#stderr + chunk.toString('utf8')).slice(-4000);
+        if (this.options.stderr === 'inherit') process.stderr.write(chunk);
       });
       this.#channel = channel;
       this.#child = child;
@@ -190,10 +202,11 @@ export class McpClient {
       // The stdout pipe can end before the exit event; mark the client dead now, settle once the exit code is known.
       this.#dead = closing ? 'closed' : 'The server closed the connection.';
       const settle = () => {
-        if (!closing && child && this.#exitedProcess(child))
+        if (!closing && child && this.#spawnError) this.#dead = this.#startError(this.#spawnError);
+        else if (!closing && child && this.#exitedProcess(child))
           this.#dead =
             child.exitCode !== null
-              ? `The server process exited with code ${child.exitCode}.`
+              ? `The server process exited with code ${child.exitCode}${exitMeaning(child.exitCode)}.`
               : `The server process was killed by ${child.signalCode}.`;
         for (const id of [...this.#pending.keys()]) {
           const pending = this.#take(id)!;
@@ -204,7 +217,7 @@ export class McpClient {
           );
         }
       };
-      if (closing || !child || this.#exitedProcess(child)) return settle();
+      if (closing || !child || this.#exitedProcess(child) || this.#spawnError) return settle();
       const timer = setTimeout(settle, 1000);
       child.once('exit', () => {
         clearTimeout(timer);
@@ -215,9 +228,35 @@ export class McpClient {
       await this.#handshake();
     } catch (error) {
       // Stop what open() started, so a server that never answers cannot keep the process alive.
+      const child = this.#child;
       await this.close({ graceMs: 0 }).catch(() => undefined);
+      // Let the last stderr output arrive, then add it to the error.
+      if (child && child.pid && child.stdio[2] && !child.stdio[2].closed)
+        await new Promise<void>((done) => {
+          const timer = setTimeout(done, 500);
+          child.once('close', () => {
+            clearTimeout(timer);
+            done();
+          });
+        });
+      const tail = this.#stderr
+        .split(/\r?\n/)
+        .map((line) => line.trimEnd())
+        .filter(Boolean)
+        .slice(-5)
+        .map((line) => `  ${line.slice(0, 500)}`);
+      if (tail.length && error instanceof Error)
+        error.message += `\nLast lines the server wrote to stderr:\n${tail.join('\n')}`;
       throw error;
     }
+  }
+
+  /** Why a server command could not start, naming only the program, never its arguments. */
+  #startError(error: NodeJS.ErrnoException): string {
+    const program = 'command' in this.spec ? this.spec.command[0] : 'the server';
+    if (error.code === 'ENOENT') return `${program}: command not found. Check the server command and PATH.`;
+    if (error.code === 'EACCES') return `${program}: permission denied. Check that it is executable.`;
+    return `${program} could not start (${error.code ?? 'unknown error'}).`;
   }
 
   async #handshake() {
@@ -494,6 +533,14 @@ export class McpClient {
     clearTimeout(pending.timer);
     return pending;
   }
+}
+
+/** What a common exit code usually means, as " (...)", or nothing. */
+function exitMeaning(code: number): string {
+  if (code === 127) return ' (command not found)';
+  if (code === 126) return ' (not executable)';
+  if (code > 128 && code < 160) return ` (killed by signal ${code - 128})`;
+  return '';
 }
 
 /** One line on what happened to a request, for errors and reports. */

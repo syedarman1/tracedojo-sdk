@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Syed Arman
 
-import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { ZodError } from 'zod';
 import { boundedJson, stableJson, type Json } from '../schema.js';
+import { runStateCommand } from '../state-command.js';
 import { expandRecord, type ProxyServer } from '../proxy/config.js';
 import { connectServer, describe, type McpClient, type Outcome } from './client.js';
-import { parseServerConfig, type ServerConfig } from './config.js';
+import { parseServerConfig, serverConfigError, type ServerConfig } from './config.js';
 import {
   BAD_INPUT,
   formatServerReport,
@@ -253,20 +252,6 @@ function verdictReason(differences: Difference[], run: string): string {
   return `${first} ${rest.length} other value${rest.length === 1 ? '' : 's'} also differed: ${listed}.`;
 }
 
-function runCommand(command: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<string> {
-  return new Promise((done, fail) =>
-    execFile(
-      command[0]!,
-      command.slice(1),
-      { cwd, env, timeout: 60000, maxBuffer: 2_000_000 },
-      (error, stdout, stderr) => {
-        if (!error) return done(stdout);
-        const last = String(stderr).trim().split(/\r?\n/).at(-1)?.slice(0, 500);
-        fail(new Error(`State command failed: ${command.join(' ')}${last ? ` (${last})` : ''}`));
-      },
-    ),
-  );
-}
 
 /** A reply that carries a result without isError. */
 const succeeded = (outcome: Outcome) =>
@@ -334,7 +319,7 @@ export async function runRetryCheck(
     const stateEnv = { ...process.env, ...expandRecord(state.env) };
     const stateDir = resolve(base, state.cwd ?? '.');
     const probe = async (): Promise<Json> => {
-      const parsed: unknown = JSON.parse(await runCommand(state.probe, stateDir, stateEnv));
+      const parsed: unknown = JSON.parse(await runStateCommand(state.probe, stateDir, stateEnv));
       if (!isObject(parsed)) throw new Error('The state probe must print one JSON object.');
       boundedJson(parsed, 100000);
       return parsed;
@@ -345,7 +330,7 @@ export async function runRetryCheck(
      */
     const fresh = async () => {
       await client.close({ graceMs: 0 });
-      await runCommand(state.reset!, stateDir, stateEnv);
+      await runStateCommand(state.reset!, stateDir, stateEnv);
       await client.open();
     };
     /**
@@ -536,16 +521,7 @@ export const runRetry: ServerHandler = async (argv) => {
     out = values.out;
     config = parseServerConfig(JSON.parse(await readFile(path, 'utf8')));
   } catch (error) {
-    // Schema errors can echo config values; print only where to look.
-    console.error(
-      error instanceof ZodError
-        ? `Invalid server config: ${error.issues.map((issue) => `/${issue.path.join('/')}`).join(', ')}`
-        : error instanceof SyntaxError
-          ? 'The server config is not valid JSON.'
-          : (error as NodeJS.ErrnoException).code === 'ENOENT'
-            ? 'The server config file was not found.'
-            : retryUsage,
-    );
+    console.error(serverConfigError(error) ?? retryUsage);
     return BAD_INPUT;
   }
   if (!Object.keys(config.retry?.tools ?? {}).length) {

@@ -2,7 +2,7 @@
 // Copyright 2026 Syed Arman
 
 import { createHash, randomUUID } from 'node:crypto';
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import {
   createServer,
@@ -30,6 +30,7 @@ import {
   type WorkflowCompletion,
   type WorkflowReport,
 } from '../schema.js';
+import { runStateCommand } from '../state-command.js';
 import {
   expandRecord,
   parseProxyConfig,
@@ -173,23 +174,6 @@ class McpSession {
   }
 }
 
-function runCommand(
-  command: string[],
-  cwd: string,
-  env: NodeJS.ProcessEnv,
-): Promise<string> {
-  return new Promise((done, fail) =>
-    execFile(
-      command[0]!,
-      command.slice(1),
-      { cwd, env, timeout: 60000, maxBuffer: 2_000_000 },
-      (error, stdout) =>
-        error
-          ? fail(new Error(`State command failed: ${command[0]}`))
-          : done(stdout),
-    ),
-  );
-}
 
 async function readBody(request: IncomingMessage, limit: number) {
   const chunks: Buffer[] = [];
@@ -294,7 +278,7 @@ export async function runProxy(
   );
   const probe = async (): Promise<State> => {
     const parsed: unknown = JSON.parse(
-      await runCommand(config.state.probe, at(config.state.cwd), stateEnv),
+      await runStateCommand(config.state.probe, at(config.state.cwd), stateEnv),
     );
     if (!isMessage(parsed))
       throw new Error('The state probe must print one JSON object.');
@@ -303,7 +287,7 @@ export async function runProxy(
   };
   const reset = async () => {
     if (config.state.reset)
-      await runCommand(config.state.reset, at(config.state.cwd), stateEnv);
+      await runStateCommand(config.state.reset, at(config.state.cwd), stateEnv);
   };
 
   let active: ActiveTrial | undefined;
