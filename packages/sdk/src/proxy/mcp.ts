@@ -107,10 +107,56 @@ export function sseData(body: string): string[] {
     .filter(Boolean);
 }
 
+/** The `_meta` key a modern (2026-07-28 and later) request carries its protocol version in. */
+export const PROTOCOL_VERSION_META = 'io.modelcontextprotocol/protocolVersion';
+
+/** The protocol version a modern request declares in its `_meta`, if any. */
+export function messageProtocolVersion(message: Message): string | undefined {
+  const params = message.params;
+  const meta = isMessage(params) ? params._meta : undefined;
+  const version = isMessage(meta) ? meta[PROTOCOL_VERSION_META] : undefined;
+  return typeof version === 'string' ? version : undefined;
+}
+
+/** A header value, as the Base64 sentinel when it is not plain visible ASCII. */
+function headerValue(value: string): string {
+  return /^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/.test(value) &&
+    !(value.startsWith('=?base64?') && value.endsWith('?='))
+    ? value
+    : `=?base64?${Buffer.from(value, 'utf8').toString('base64')}?=`;
+}
+
+/** Request headers the 2026-07-28 Streamable HTTP transport requires, for a modern message. */
+function modernHeaders(message: Message): Record<string, string> {
+  const version = messageProtocolVersion(message);
+  if (!version || typeof message.method !== 'string') return {};
+  const params = isMessage(message.params) ? message.params : {};
+  const name =
+    typeof params.name === 'string'
+      ? params.name
+      : typeof params.uri === 'string'
+        ? params.uri
+        : undefined;
+  return {
+    'mcp-protocol-version': version,
+    'mcp-method': message.method,
+    ...(name !== undefined &&
+    ['tools/call', 'resources/read', 'prompts/get'].includes(message.method)
+      ? { 'mcp-name': headerValue(name) }
+      : {}),
+  };
+}
+
 /** A streamable-HTTP MCP client connection. Server-initiated requests need a GET stream and are not relayed. */
 export class HttpChannel implements Channel {
   onMessage: (message: Message) => void = () => undefined;
   onClose: () => void = () => undefined;
+  /**
+   * When set, a request that got no reply calls this instead of receiving a
+   * synthesized error. status is the HTTP status, or undefined when the
+   * request never got a response (the server is unreachable).
+   */
+  onFailure: ((message: Message, status: number | undefined) => void) | undefined;
   #session: string | undefined;
   #protocol: string | undefined;
   #closed = false;
@@ -119,25 +165,28 @@ export class HttpChannel implements Channel {
     private readonly url: string,
     private readonly headers: Record<string, string>,
   ) {}
-  #headers(): Record<string, string> {
+  #headers(message?: Message): Record<string, string> {
     return {
       ...this.headers,
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
       ...(this.#session ? { 'mcp-session-id': this.#session } : {}),
       ...(this.#protocol ? { 'mcp-protocol-version': this.#protocol } : {}),
+      ...(message ? modernHeaders(message) : {}),
     };
   }
   send(message: Message) {
     if (this.#closed) return;
     void (async () => {
+      let status: number | undefined;
       try {
         const response = await fetch(this.url, {
           method: 'POST',
-          headers: this.#headers(),
+          headers: this.#headers(message),
           body: JSON.stringify(message),
           signal: this.#controller.signal,
         });
+        status = response.status;
         const session = response.headers.get('mcp-session-id');
         if (session) this.#session = session;
         const body = await response.text();
@@ -170,6 +219,7 @@ export class HttpChannel implements Channel {
       } catch {
         if (this.#closed || message.id === undefined || !message.method)
           return;
+        if (this.onFailure) return this.onFailure(message, status);
         this.onMessage({
           jsonrpc: '2.0',
           id: message.id,

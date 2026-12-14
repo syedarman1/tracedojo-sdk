@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Syed Arman
+
+import { z } from 'zod';
+import { boundedJson } from '../schema.js';
+import { proxyServerSchema } from '../proxy/config.js';
+
+const name = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/);
+/** MCP tool names allow dots and slashes, unlike report names. */
+const toolName = z.string().regex(/^[A-Za-z0-9_./-]{1,128}$/);
+const command = z.array(z.string().min(1).max(4000)).min(1).max(100);
+const env = z
+  .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().max(10000))
+  .optional();
+const cwd = z.string().min(1).max(4000).optional();
+const pointer = z
+  .string()
+  .max(500)
+  .regex(/^(?:\/(?:[^~]|~[01])*)*$/, 'Use a JSON pointer such as /charges/0/id.');
+const pointers = z.array(pointer).min(1).max(100);
+
+/** A server check: scan a server's tools with bad input, or check that retried writes apply once. */
+export const serverConfigSchema = z.strictObject({
+  schemaVersion: z.literal('server/1'),
+  id: name,
+  /** The MCP server under test: a command to start over stdio, or a URL. */
+  server: proxyServerSchema,
+  /** Tool kinds. Undeclared tools use the MCP readOnlyHint, else write. */
+  tools: z.record(toolName, z.enum(['read', 'write'])).optional(),
+  /** Commands that restore and print the server's real state. */
+  state: z
+    .strictObject({ reset: command.optional(), probe: command, cwd, env })
+    .optional(),
+  /** Send invalid input to write tools too. Only for a sandbox you declare. */
+  allowWrites: z.boolean().default(false),
+  /** How long each request may take before it counts as a hang. */
+  timeoutMs: z.number().int().min(1).max(600_000).default(10_000),
+  retry: z
+    .strictObject({
+      tools: z.record(
+        toolName,
+        z.strictObject({
+          /** The exact arguments each retry run sends. */
+          arguments: z.record(z.string(), z.json()),
+          /** Paths left out of the default comparison (random IDs, timestamps). */
+          ignore: pointers.optional(),
+          /** Paths compared in full, on top of array lengths and numbers. */
+          compare: pointers.optional(),
+        }),
+      ),
+    })
+    .optional(),
+});
+export type ServerConfig = z.infer<typeof serverConfigSchema>;
+
+export function parseServerConfig(input: unknown): ServerConfig {
+  boundedJson(input, 500000);
+  return serverConfigSchema.parse(input);
+}
