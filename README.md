@@ -113,7 +113,8 @@ No model key yet? `tracedojo init --template scripted-model` creates an OpenAI-c
 and model APIs. Point the agent's MCP config at `tracedojo proxy connect <server>`
 and it injects the same tool faults, plus model-API faults (429s, 5xx, timeouts,
 cut or stalled streams), then checks the real state your probe command reads.
-Reports work with `compare`, the CI gate, and the dashboard. See
+Reports work with `compare`, the CI gate, and the dashboard. It speaks both the
+`initialize` era of MCP and the 2026-07-28 revision. See
 [the proxy guide](docs/WORKFLOWS.md#test-an-unmodified-agent-through-the-proxy).
 
 ## Gate pull requests

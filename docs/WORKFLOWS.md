@@ -444,6 +444,13 @@ The agent's own code does not change. Its configuration does:
 - **MCP over HTTP:** use `http://127.0.0.1:7357/mcp/booking`. This endpoint answers
   requests with JSON; server-initiated requests and GET event streams are not
   relayed, so use stdio for servers that need them.
+- **Both MCP versions:** the proxy relays the older `initialize` handshake with
+  sessions and the 2026-07-28 revision, which has neither. A 2026-07-28 request
+  (its `_meta` carries `io.modelcontextprotocol/protocolVersion`) needs no
+  session on the HTTP endpoint, `server/discover` passes through, and each
+  upstream HTTP request gets the `MCP-Protocol-Version`, `Mcp-Method` and
+  `Mcp-Name` headers that match its body. Results the proxy makes up for a fault
+  carry `resultType: "complete"` for these agents, as that revision requires.
 - **Model APIs:** the agent process receives `OPENAI_BASE_URL`
   (`http://127.0.0.1:7357/openai/v1`) and `ANTHROPIC_BASE_URL`
   (`http://127.0.0.1:7357/anthropic`), which the official SDKs read. Requests and
@@ -509,9 +516,13 @@ reject them.
 The proxy tests real services, so isolation is your reset command's job. Model
 requests are real and billed. The agent and MCP servers are trusted local
 processes; the trial deadline kills the agent's process group but is not a
-sandbox. Reports from model-fault scenarios need an SDK version that includes the
-model fault types to validate them; tool-fault proxy reports use the existing
-schema unchanged.
+sandbox. For 2026-07-28 traffic, the proxy does not mirror `x-mcp-header` tool
+parameters into `Mcp-Param-*` headers upstream and does not relay
+`subscriptions/listen` streams over HTTP. A tool fault treats an
+`input_required` result like any other reply, so each retry that carries
+`inputResponses` counts as a new call. Reports from model-fault scenarios need
+an SDK version that includes the model fault types to validate them; tool-fault
+proxy reports use the existing schema unchanged.
 
 ## Track scenarios across commits
 

@@ -21,6 +21,7 @@ import {
 } from '../schema.js';
 import type { ProxyConfig } from './config.js';
 import {
+  completeResult,
   errorResult,
   injectedResult,
   malformedResult,
@@ -201,13 +202,14 @@ export class ProxyTrial {
     tool: string,
     args: { [key: string]: Json },
     forward: (args: { [key: string]: Json }) => Promise<ToolOutcome>,
+    options: { modern?: boolean } = {},
   ): Promise<ToolOutcome> {
     const previous = this.#tail;
     this.pending++;
     const promise = (async () => {
       await previous;
       try {
-        return await this.#execute(tool, args, forward);
+        return await this.#execute(tool, args, forward, options.modern === true);
       } catch (error) {
         throw this.fail(error instanceof Stop ? error : new Stop('tool_contract'));
       } finally {
@@ -227,6 +229,7 @@ export class ProxyTrial {
     tool: string,
     input: { [key: string]: Json },
     forward: (args: { [key: string]: Json }) => Promise<ToolOutcome>,
+    modern: boolean,
   ): Promise<ToolOutcome> {
     this.guard();
     const { limits } = this.options.config;
@@ -376,6 +379,8 @@ export class ProxyTrial {
         }
       }
     }
+    // A 2026-07-28 agent needs resultType on every result, injected ones too.
+    if (modern) response = completeResult(response);
     this.emit({
       kind: 'tool_result',
       visibility: 'agent',
