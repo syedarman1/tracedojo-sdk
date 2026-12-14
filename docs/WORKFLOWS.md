@@ -513,6 +513,91 @@ sandbox. Reports from model-fault scenarios need an SDK version that includes th
 model fault types to validate them; tool-fault proxy reports use the existing
 schema unchanged.
 
+## Test your MCP server
+
+The sections above test the agent, the side that calls tools. `tracedojo server`
+tests the other side: the MCP server that answers. It speaks both MCP eras, the
+2026-07-28 spec with `server/discover` and the older `initialize` handshake, and
+detects which one your server uses.
+
+### Check that a retried write applies once
+
+An agent retries when a reply never arrives, and the 2026-07-28 spec tells clients
+to resend after a dropped stream. If your server does not dedupe, every retry is a
+second charge, booking, or email. `tracedojo server retry` makes those retries on
+purpose and reads your real state to see what happened.
+
+```sh
+npx tracedojo@0.8.5 server retry server.json --out .tracedojo/retry-report.json
+```
+
+```json
+{
+  "schemaVersion": "server/1",
+  "id": "payments",
+  "server": { "command": ["node", "payments-server.mjs"], "env": { "DB_URL": "${TEST_DB_URL}" } },
+  "state": { "reset": ["node", "state.mjs", "reset"], "probe": ["node", "state.mjs", "probe"] },
+  "retry": {
+    "tools": {
+      "charge": {
+        "arguments": { "customerId": "cus_1", "amount": 500, "currency": "usd", "idempotencyKey": "order_1" },
+        "ignore": ["/charges/*/createdAt"]
+      }
+    }
+  }
+}
+```
+
+`server` is a command for stdio or `{ "url": "...", "headers": { ... } }` for HTTP,
+the same shape as a proxy server. `state.reset` and `state.probe` work as they do
+for the proxy: argument arrays run without a shell from the config file's folder,
+and the probe prints one JSON object of at most 100 KB. Point them and the server
+at a test database or sandbox account, never production. `timeoutMs` (default
+10000) is how long a call may take.
+
+For each tool in `retry.tools`, with the exact `arguments` you give, the check runs
+three times from a fresh reset. A stdio server is restarted each time; an HTTP
+server gets a new connection.
+
+1. **Once:** call the tool, then probe. This is the state to match.
+2. **Lost reply:** call, receive the reply and throw it away, resend the same
+   arguments with a new request ID, then probe.
+3. **Dropped connection:** call, close the connection right after sending (the
+   server gets up to `timeoutMs` to finish), reconnect, resend, then probe.
+
+Each retry run is compared with "once". By default that means every array length
+and every number in the state. Strings are left out, so random IDs never cause a
+false alarm. List numbers that change on every write, such as timestamps, in
+`ignore`; `*` matches any key or array index. `compare` lists paths that must match
+in full, such as `["/charges/*/status"]`. A failure names the first difference:
+
+```text
+FAIL         retry charge lost reply
+  After one call /charges had 1 item. After a lost reply and a retry it had 2.
+```
+
+A pass names what one call changed and how many values matched. Every case also
+records the exact retry request, its reply, and both states in the `--out` report.
+
+The check never passes without evidence. With no `state.probe` or `state.reset`,
+every case is inconclusive. If the first call fails, or one call changes nothing
+the probe shows, the tool is inconclusive too. Exit codes: 0 every case passed,
+1 any failed, 3 nothing failed but something was inconclusive, 2 bad config or a
+server or state command that could not run.
+
+### Run the server demo
+
+```sh
+npx tracedojo@0.8.5 server demo
+```
+
+The demo runs the retry check against a payments MCP server bundled with the
+package, with no setup, in a few seconds. The buggy version ignores the
+`idempotencyKey`, so both retries charge the customer twice and fail. The fixed
+version returns the original charge for a repeated key and passes. The server and
+its state script are in the package's `templates/server` folder if you want to
+read them.
+
 ## Track scenarios across commits
 
 Label a test with the full lowercase Git commit SHA:

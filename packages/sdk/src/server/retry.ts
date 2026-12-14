@@ -1,9 +1,419 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Syed Arman
 
-import { BAD_INPUT, type ServerHandler } from './report.js';
+import { execFile } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { ZodError } from 'zod';
+import { boundedJson, stableJson, type Json } from '../schema.js';
+import { expandRecord, type ProxyServer } from '../proxy/config.js';
+import { connectServer, describe, type McpClient, type Outcome } from './client.js';
+import { parseServerConfig, type ServerConfig } from './config.js';
+import {
+  BAD_INPUT,
+  formatServerReport,
+  serverExitCode,
+  type ServerCase,
+  type ServerHandler,
+  type ServerReport,
+} from './report.js';
 
-export const runRetry: ServerHandler = async () => {
-  console.error('tracedojo server retry is not built yet.');
-  return BAD_INPUT;
+export interface CompareRule {
+  /** Paths left out of the default comparison. `*` matches any key or index. */
+  ignore?: string[];
+  /** Paths compared in full, on top of the default. `*` matches any key or index. */
+  compare?: string[];
+}
+
+export interface Difference {
+  pointer: string;
+  /** length: an array's length. number: a number. value: a compared path, in full. */
+  kind: 'length' | 'number' | 'value';
+  once?: Json;
+  after?: Json;
+}
+
+const isObject = (value: unknown): value is { [key: string]: Json } =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+const escape = (key: string) => key.replace(/~/g, '~0').replace(/\//g, '~1');
+const toPointer = (path: string[]) => path.map((key) => `/${escape(key)}`).join('');
+const parsePointer = (pointer: string) =>
+  pointer
+    .split('/')
+    .slice(1)
+    .map((key) => key.replace(/~1/g, '/').replace(/~0/g, '~'));
+const matches = (pattern: string[], path: string[]) =>
+  pattern.length <= path.length && pattern.every((key, i) => key === '*' || key === path[i]);
+
+/** Every array length and number in a state, keyed by JSON pointer. */
+function measure(state: Json, ignore: string[][]) {
+  const found = new Map<string, { kind: 'length' | 'number'; value: number }>();
+  const walk = (value: Json, path: string[]) => {
+    if (ignore.some((pattern) => matches(pattern, path))) return;
+    if (Array.isArray(value)) {
+      found.set(toPointer(path), { kind: 'length', value: value.length });
+      value.forEach((item, i) => walk(item, [...path, String(i)]));
+    } else if (isObject(value)) {
+      for (const [key, item] of Object.entries(value)) walk(item, [...path, key]);
+    } else if (typeof value === 'number') {
+      found.set(toPointer(path), { kind: 'number', value });
+    }
+  };
+  walk(state, []);
+  return found;
+}
+
+/** The values at every concrete path a pattern matches. */
+function select(state: Json, pattern: string[]) {
+  const found = new Map<string, Json>();
+  const walk = (value: Json, path: string[]) => {
+    if (path.length === pattern.length) return void found.set(toPointer(path), value);
+    const key = pattern[path.length]!;
+    const children: [string, Json][] = Array.isArray(value)
+      ? value.map((item, i) => [String(i), item])
+      : isObject(value)
+        ? Object.entries(value)
+        : [];
+    for (const [child, item] of children)
+      if (key === '*' || key === child) walk(item, [...path, child]);
+  };
+  walk(state, []);
+  return found;
+}
+
+/**
+ * Compare a run's state with the state after one call. By default every array
+ * length and every number counts, minus `ignore`; `compare` paths count in full.
+ * Length differences come first.
+ */
+export function compareStates(
+  once: Json,
+  after: Json,
+  rule: CompareRule,
+): { checked: number; differences: Difference[] } {
+  const ignore = (rule.ignore ?? []).map(parsePointer);
+  const a = measure(once, ignore);
+  const b = measure(after, ignore);
+  const differences: Difference[] = [];
+  let checked = 0;
+  const add = (pointer: string, kind: Difference['kind'], x?: Json, y?: Json) =>
+    differences.push({
+      pointer,
+      kind,
+      ...(x === undefined ? {} : { once: x }),
+      ...(y === undefined ? {} : { after: y }),
+    });
+  for (const pointer of new Set([...a.keys(), ...b.keys()])) {
+    checked++;
+    const x = a.get(pointer);
+    const y = b.get(pointer);
+    if (x?.kind !== y?.kind || x?.value !== y?.value)
+      add(pointer, (x ?? y)!.kind, x?.value, y?.value);
+  }
+  for (const pattern of (rule.compare ?? []).map(parsePointer)) {
+    const x = select(once, pattern);
+    const y = select(after, pattern);
+    for (const pointer of new Set([...x.keys(), ...y.keys()])) {
+      checked++;
+      const left = x.get(pointer);
+      const right = y.get(pointer);
+      if (left === undefined || right === undefined || stableJson(left) !== stableJson(right))
+        add(pointer, 'value', left, right);
+    }
+  }
+  differences.sort((p, q) => Number(q.kind === 'length') - Number(p.kind === 'length'));
+  return { checked, differences };
+}
+
+const items = (n: number) => `${n} item${n === 1 ? '' : 's'}`;
+const shown = (pointer: string) => pointer || 'the state';
+
+/** "After one call /charges had 1 item. After a lost reply and a retry it had 2." */
+export function differenceSentence(difference: Difference, run: string): string {
+  const { pointer, kind, once, after } = difference;
+  const before =
+    once === undefined
+      ? 'was missing'
+      : kind === 'length'
+        ? `had ${items(once as number)}`
+        : `was ${JSON.stringify(once)}`;
+  const now =
+    after === undefined
+      ? 'it was missing'
+      : kind === 'length'
+        ? once === undefined
+          ? `it had ${items(after as number)}`
+          : `it had ${after as number}`
+        : `it was ${JSON.stringify(after)}`;
+  return `After one call ${shown(pointer)} ${before}. After ${run} and a retry ${now}.`;
+}
+
+/** "After one call and after a lost reply and a retry, /charges had 1 item." */
+function sameSentence(effect: Difference, run: string): string {
+  const value = effect.after;
+  const now =
+    value === undefined
+      ? 'was missing'
+      : effect.kind === 'length'
+        ? `had ${items(value as number)}`
+        : `was ${JSON.stringify(value)}`;
+  return `After one call and after ${run} and a retry, ${shown(effect.pointer)} ${now}.`;
+}
+
+/** Differences that a longer or shorter array already explains are left out of the count. */
+function unexplained(differences: Difference[]): Difference[] {
+  const resized = differences.filter((d) => d.kind === 'length');
+  return differences.filter(
+    (d) =>
+      !resized.some((r) => {
+        if (r === d || !d.pointer.startsWith(`${r.pointer}/`)) return false;
+        const index = Number(d.pointer.slice(r.pointer.length + 1).split('/')[0]);
+        return index >= Math.min((r.once as number) ?? 0, (r.after as number) ?? 0);
+      }),
+  );
+}
+
+function verdictReason(differences: Difference[], run: string): string {
+  const shownDiffs = unexplained(differences);
+  const first = differenceSentence(shownDiffs[0]!, run);
+  const rest = shownDiffs.slice(1).map((d) => shown(d.pointer));
+  if (!rest.length) return first;
+  const listed = rest.slice(0, 5).join(', ') + (rest.length > 5 ? ', ...' : '');
+  return `${first} ${rest.length} other value${rest.length === 1 ? '' : 's'} also differed: ${listed}.`;
+}
+
+function runCommand(command: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<string> {
+  return new Promise((done, fail) =>
+    execFile(
+      command[0]!,
+      command.slice(1),
+      { cwd, env, timeout: 60000, maxBuffer: 2_000_000 },
+      (error, stdout, stderr) => {
+        if (!error) return done(stdout);
+        const last = String(stderr).trim().split(/\r?\n/).at(-1)?.slice(0, 500);
+        fail(new Error(`State command failed: ${command.join(' ')}${last ? ` (${last})` : ''}`));
+      },
+    ),
+  );
+}
+
+/** A reply that carries a result without isError. */
+const succeeded = (outcome: Outcome) =>
+  outcome.kind === 'reply' &&
+  isObject(outcome.message.result) &&
+  outcome.message.result.isError !== true;
+
+const replyOf = (outcome: Outcome): Json =>
+  outcome.kind === 'reply' || outcome.kind === 'lost'
+    ? (outcome.message as Json)
+    : { [outcome.kind]: describe(outcome) };
+
+export interface RetryOptions {
+  /** Folder that relative commands and cwd values are read against. */
+  baseDir: string;
+  /** Server stderr. Default ignore. */
+  stderr?: 'inherit' | 'ignore';
+}
+
+/**
+ * For each tool in `retry.tools`: reset, call once, probe. Then the same call
+ * after a lost reply and after a dropped connection, each with a resend, and
+ * compare each probe with the one-call state.
+ */
+export async function runRetryCheck(
+  config: ServerConfig,
+  options: RetryOptions,
+): Promise<ServerReport> {
+  const base = resolve(options.baseDir);
+  const tools = Object.entries(config.retry?.tools ?? {});
+  const spec: ProxyServer =
+    'command' in config.server
+      ? { ...config.server, env: expandRecord(config.server.env) }
+      : { ...config.server, headers: expandRecord(config.server.headers) };
+  const client = await connectServer(spec, {
+    timeoutMs: config.timeoutMs,
+    baseDir: base,
+    stderr: options.stderr ?? 'ignore',
+  });
+  const name =
+    isObject(client.serverInfo) && typeof client.serverInfo.name === 'string'
+      ? client.serverInfo.name
+      : undefined;
+  const report: ServerReport = {
+    schemaVersion: 'server-report/1',
+    id: config.id,
+    server: { era: client.era!, protocolVersion: client.protocolVersion, ...(name ? { name } : {}) },
+    cases: [],
+  };
+  const runs = [
+    { case: 'lost reply', label: 'a lost reply' },
+    { case: 'dropped connection', label: 'a dropped connection' },
+  ] as const;
+  try {
+    const state = config.state;
+    if (!state?.reset) {
+      const reason = state
+        ? 'No state.reset command, so every run would start from a different state. Add state.reset.'
+        : 'No state.probe command, so TraceDojo cannot see what the calls changed. Add state.probe and state.reset.';
+      for (const [tool] of tools)
+        for (const run of runs)
+          report.cases.push({ check: 'retry', tool, case: run.case, verdict: 'inconclusive', reason });
+      return report;
+    }
+    const stateEnv = { ...process.env, ...expandRecord(state.env) };
+    const stateDir = resolve(base, state.cwd ?? '.');
+    const probe = async (): Promise<Json> => {
+      const parsed: unknown = JSON.parse(await runCommand(state.probe, stateDir, stateEnv));
+      if (!isObject(parsed)) throw new Error('The state probe must print one JSON object.');
+      boundedJson(parsed, 100000);
+      return parsed;
+    };
+    /** A fresh server (stdio) or connection (HTTP) on a freshly reset state. */
+    const fresh = async () => {
+      await runCommand(state.reset!, stateDir, stateEnv);
+      await client.reconnect();
+    };
+
+    for (const [tool, rule] of tools) {
+      const args = rule.arguments as Json;
+      await fresh();
+      const start = await probe();
+      const first = await client.callTool(tool, args);
+      if (!succeeded(first)) {
+        report.cases.push({
+          check: 'retry',
+          tool,
+          case: 'once',
+          verdict: 'inconclusive',
+          reason: `The first call did not succeed (${describe(first)}), so there is no one-call state to compare. Check retry.tools.${tool}.arguments.`,
+          sent: first.sent as Json,
+          reply: replyOf(first),
+        });
+        continue;
+      }
+      const once = await probe();
+      const effect = compareStates(start, once, rule);
+      if (!effect.differences.length) {
+        for (const run of runs)
+          report.cases.push({
+            check: 'retry',
+            tool,
+            case: run.case,
+            verdict: 'inconclusive',
+            reason: `One call changed nothing the probe shows (${effect.checked} values checked), so a second write would not show either. Add compare paths, or a probe that shows what ${tool} writes.`,
+            sent: first.sent as Json,
+            reply: replyOf(first),
+            stateBefore: start,
+            stateAfter: once,
+          });
+        continue;
+      }
+
+      for (const run of runs) {
+        await fresh();
+        let lost: Outcome;
+        if (run.case === 'lost reply') {
+          lost = await client.callTool(tool, args, { dropReply: true });
+        } else {
+          const pending = client.callTool(tool, args);
+          // Close right after sending; close lets the server finish for up to the timeout.
+          await client.close({ graceMs: config.timeoutMs });
+          lost = await pending;
+          await client.open();
+        }
+        const base = { check: 'retry' as const, tool, case: run.case };
+        if (!['lost', 'reply', 'closed'].includes(lost.kind)) {
+          report.cases.push({
+            ...base,
+            verdict: 'inconclusive',
+            reason: `The first call before the retry did not go through (${describe(lost)}), so the retry proves nothing.`,
+            sent: lost.sent as Json,
+            reply: replyOf(lost),
+          });
+          continue;
+        }
+        const retry = await client.callTool(tool, args);
+        const after = await probe();
+        const evidence = {
+          sent: retry.sent as Json,
+          reply: replyOf(retry),
+          stateBefore: once,
+          stateAfter: after,
+        };
+        if (retry.kind !== 'reply') {
+          report.cases.push({
+            ...base,
+            verdict: 'fail',
+            reason: `After ${run.label} the retry got no answer: ${describe(retry)}.`,
+            ...evidence,
+          });
+          continue;
+        }
+        const { checked, differences } = compareStates(once, after, rule);
+        const ignored = rule.ignore?.length ? `, ignoring ${rule.ignore.join(', ')}` : '';
+        const what = rule.compare?.length ? 'array lengths, numbers and compared paths' : 'array lengths and numbers';
+        const caseResult: ServerCase = differences.length
+          ? { ...base, verdict: 'fail', reason: verdictReason(differences, run.label), ...evidence }
+          : {
+              ...base,
+              verdict: 'pass',
+              reason: `${sameSentence(effect.differences[0]!, run.label)} All ${checked} values checked matched (${what}${ignored}).`,
+              ...evidence,
+            };
+        report.cases.push(caseResult);
+      }
+    }
+    return report;
+  } finally {
+    await client.close({ graceMs: 0 });
+  }
+}
+
+const retryUsage = `Use: tracedojo server retry config.json [--out report.json]
+  The config needs state.probe, state.reset and retry.tools. See docs/WORKFLOWS.md.`;
+
+export const runRetry: ServerHandler = async (argv) => {
+  let path: string;
+  let out: string | undefined;
+  let config: ServerConfig;
+  try {
+    const { positionals, values } = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: { out: { type: 'string' } },
+    });
+    if (positionals.length !== 1) throw new Error('One config file.');
+    path = resolve(positionals[0]!);
+    out = values.out;
+    config = parseServerConfig(JSON.parse(await readFile(path, 'utf8')));
+  } catch (error) {
+    // Schema errors can echo config values; print only where to look.
+    console.error(
+      error instanceof ZodError
+        ? `Invalid server config: ${error.issues.map((issue) => `/${issue.path.join('/')}`).join(', ')}`
+        : error instanceof SyntaxError
+          ? 'The server config is not valid JSON.'
+          : (error as NodeJS.ErrnoException).code === 'ENOENT'
+            ? 'The server config file was not found.'
+            : retryUsage,
+    );
+    return BAD_INPUT;
+  }
+  if (!Object.keys(config.retry?.tools ?? {}).length) {
+    console.error('Add a retry section that lists write tools and their exact arguments.');
+    console.error(retryUsage);
+    return BAD_INPUT;
+  }
+  let report: ServerReport;
+  try {
+    report = await runRetryCheck(config, { baseDir: dirname(path) });
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return BAD_INPUT;
+  }
+  process.stdout.write(formatServerReport(report));
+  if (out) await writeFile(resolve(out), JSON.stringify(report, null, 2) + '\n');
+  return serverExitCode(report);
 };
