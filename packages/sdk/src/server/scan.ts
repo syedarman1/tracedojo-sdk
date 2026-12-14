@@ -280,6 +280,8 @@ export interface ScanOptions {
   baseDir?: string;
   /** Server stderr. Default ignore. */
   stderr?: 'inherit' | 'ignore';
+  /** Started with no config file (-- command or --url): hints say to write one. */
+  quickStart?: boolean;
 }
 
 /**
@@ -405,7 +407,9 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
       if (kind === 'write' && !config.allowWrites) {
         skipped.push({
           tool: tool.name,
-          reason: 'write tool; set "allowWrites": true in a sandbox to scan it',
+          reason: options.quickStart
+            ? 'write tool; write a config with "allowWrites": true for a sandbox to scan it'
+            : 'write tool; set "allowWrites": true in a sandbox to scan it',
         });
         continue;
       }
@@ -486,8 +490,9 @@ export function formatScanReport(report: ScanReport): string {
   if (noToolScanned(report))
     text += `No listed tool was scanned: ${report.skipped.length} skipped. Only the unknown tool and unknown method cases ran.\n`;
   const writes = report.skipped.filter((s) => s.reason.startsWith('write tool'));
+  const quick = writes.some((s) => s.reason.includes('write a config'));
   if (writes.length)
-    text += `Skipped write tools (set "allowWrites": true in a sandbox to scan them): ${writes
+    text += `Skipped write tools (${quick ? 'write a config with "allowWrites": true for a sandbox' : 'set "allowWrites": true in a sandbox'} to scan them): ${writes
       .map((s) => s.tool)
       .join(', ')}.\n`;
   for (const s of report.skipped) if (!writes.includes(s)) text += `Skipped ${s.tool}: ${s.reason}.\n`;
@@ -543,7 +548,7 @@ export const runScan: ServerHandler = async (argv) => {
   }
   let report: ScanReport;
   try {
-    report = await scanServer(config, { baseDir, stderr: 'ignore' });
+    report = await scanServer(config, { baseDir, stderr: 'ignore', quickStart: !args.configPath });
   } catch (error) {
     await out?.release();
     console.error(error instanceof Error ? error.message : String(error));

@@ -504,7 +504,8 @@ export async function runRetryCheck(
 }
 
 const retryUsage = `Use: tracedojo server retry config.json [--out report.json]
-  The config needs state.probe, state.reset and retry.tools. See docs/WORKFLOWS.md.`;
+  The config needs state.probe, state.reset and retry.tools.
+  Setup: https://tracedojo.com/docs#test-your-mcp-server`;
 
 export const runRetry: ServerHandler = async (argv) => {
   let path: string;

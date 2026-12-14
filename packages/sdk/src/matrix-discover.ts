@@ -219,11 +219,13 @@ export function planProxyMatrix(
   return { config, tools, added, omitted, notes };
 }
 
-const sourceLabel = {
-  declared: 'declared in "tools"',
-  hint: 'readOnlyHint',
-  default: 'no readOnlyHint, so write',
-} as const;
+/** Why a tool got its kind: declared, the server's readOnlyHint, or no hint (write). */
+const sourceLabel = (tool: DiscoveredTool) =>
+  tool.source === 'declared'
+    ? 'declared in "tools"'
+    : tool.source === 'hint'
+      ? `readOnlyHint: ${tool.kind === 'read'}`
+      : 'no readOnlyHint';
 
 /** `tracedojo matrix proxy.json --discover`: read tools from the live servers and write a new proxy config. */
 export async function runMatrixDiscover(
@@ -267,7 +269,12 @@ export async function runMatrixDiscover(
   validateSource(input as Record<string, unknown>);
   const found = await discoverProxyTools(input, configDir);
   const plan = planProxyMatrix(input, found.tools, options);
-  const file = await open(destination, 'wx', 0o600);
+  const file = await open(destination, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EEXIST') throw error;
+    throw new Error(
+      `${relative(process.cwd(), destination) || destination} already exists, and TraceDojo never overwrites an existing file. Pass a new --out path.`,
+    );
+  });
   let saved = false;
   try {
     await file.writeFile(JSON.stringify(plan.config, null, 2) + '\n');
@@ -282,7 +289,7 @@ export async function runMatrixDiscover(
   console.log(`Listed tools from ${eras}. Only tools/list was sent; no tool was called.`);
   const width = Math.max(...plan.tools.map((tool) => tool.name.length));
   for (const tool of plan.tools)
-    console.log(`  ${tool.name.padEnd(width)}  ${tool.kind.padEnd(5)}  ${sourceLabel[tool.source]}`);
+    console.log(`  ${tool.name.padEnd(width)}  ${tool.kind.padEnd(5)}  ${sourceLabel(tool)}`);
   for (const note of [...found.notes, ...plan.notes]) console.log(note);
   const kept = (plan.config.scenarios as unknown[]).length - plan.added.length;
   console.log(

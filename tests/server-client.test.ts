@@ -295,3 +295,24 @@ test('the client leaves out a tool whose x-mcp-header is invalid and says why', 
   assert.equal(client.rejectedTools[0]!.tool, 'bad');
   assert.match(client.rejectedTools[0]!.reason, /x-mcp-header/);
 });
+
+test('headerParams accepts a nullable header type and omits the header for null', () => {
+  const schema = {
+    type: 'object',
+    properties: {
+      region: { type: ['string', 'null'], 'x-mcp-header': 'Region' },
+      n: { type: ['null', 'integer'], 'x-mcp-header': 'N' },
+    },
+  };
+  assert.deepEqual(headerParams(schema as never), {
+    params: [
+      { header: 'Region', path: ['region'] },
+      { header: 'N', path: ['n'] },
+    ],
+  });
+  assert.deepEqual(paramHeaders(schema as never, { region: null, n: 3 }), { 'mcp-param-n': '3' });
+  assert.deepEqual(paramHeaders(schema as never, { region: 'eu', n: null }), { 'mcp-param-region': 'eu' });
+  // Two non-null types, or null alone, are still refused.
+  assert.ok('error' in headerParams({ properties: { x: { type: ['string', 'integer'], 'x-mcp-header': 'X' } } } as never));
+  assert.ok('error' in headerParams({ properties: { x: { type: ['null'], 'x-mcp-header': 'X' } } } as never));
+});

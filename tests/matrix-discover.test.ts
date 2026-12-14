@@ -206,7 +206,8 @@ test('CLI discovers tools from the real server and writes a new reviewed proxy c
     assert.equal(config.scenarios.length, 10);
     // The secret placeholder is written back unexpanded.
     assert.equal(written.servers.booking.env.STATE_FILE, '${DOJO_STATE}');
-    assert.match(result.stdout, /touch_audit\s+read/);
+    assert.match(result.stdout, /touch_audit\s+read\s+readOnlyHint: true/);
+    assert.match(result.stdout, /reserve_slot\s+write\s+readOnlyHint: false/);
     assert.match(result.stdout, /left out/i);
     assert.match(result.stdout, /tool_contract/);
     // The source config is untouched.
@@ -223,7 +224,9 @@ test('CLI discovers tools from the real server and writes a new reviewed proxy c
 
     // Never overwrites, never writes elsewhere (relative commands would break),
     // and needs a config.
-    assert.equal(run('matrix', 'proxy.json', '--discover', '--out', 'small.json').status, 2);
+    const again = run('matrix', 'proxy.json', '--discover', '--out', 'small.json');
+    assert.equal(again.status, 2);
+    assert.match(again.stderr, /small\.json already exists, and TraceDojo never overwrites an existing file\./);
     await mkdir(join(dir, 'other'));
     assert.equal(run('matrix', 'proxy.json', '--discover', '--out', 'other/x.json').status, 2);
     await assert.rejects(stat(join(dir, 'other/x.json')));

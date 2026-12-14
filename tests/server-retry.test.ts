@@ -278,6 +278,8 @@ test('tracedojo server retry exits 1 on a double charge and 0 when fixed', async
   const usage = await runCli(['server', 'retry']);
   assert.equal(usage.code, 2);
   assert.match(usage.out, /tracedojo server retry/);
+  assert.match(usage.out, /https:\/\/tracedojo\.com\/docs#test-your-mcp-server/);
+  assert.doesNotMatch(usage.out, /WORKFLOWS\.md/);
 });
 
 test('tracedojo server demo shows the double charge, then the fix, in under 10 seconds', async () => {

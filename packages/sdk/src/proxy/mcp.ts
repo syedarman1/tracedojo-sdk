@@ -159,13 +159,21 @@ export interface HeaderParam {
 
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_TYPES = new Set(['string', 'integer', 'boolean']);
+/** A header type: string, integer or boolean, alone or with "null" (a null value sends no header). */
+function headerType(type: Json | undefined): boolean {
+  if (typeof type === 'string') return HEADER_TYPES.has(type);
+  if (!Array.isArray(type)) return false;
+  const named = type.filter((t) => t !== 'null');
+  return named.length === 1 && typeof named[0] === 'string' && HEADER_TYPES.has(named[0]) && type.length <= 2;
+}
 /** Keywords whose values are data, not schemas. */
 const DATA_KEYWORDS = new Set(['const', 'enum', 'default', 'examples']);
 
 /**
  * The `x-mcp-header` parameters of a tool's inputSchema, or why the schema is
  * invalid: an annotation that is empty, not an HTTP token, repeated (ignoring
- * case), on a type other than string, integer or boolean, or not reachable
+ * case), on a type other than string, integer or boolean (each may also allow
+ * "null"), or not reachable
  * from the root through `properties` keys alone.
  */
 export function headerParams(schema: Json | undefined): { params: HeaderParam[] } | { error: string } {
@@ -182,7 +190,7 @@ export function headerParams(schema: Json | undefined): { params: HeaderParam[] 
         error = `x-mcp-header at ${path ? where : 'a place not reachable through properties'} is not allowed`;
       else if (typeof header !== 'string' || !TOKEN.test(header))
         error = `x-mcp-header on ${where} must be a non-empty HTTP token`;
-      else if (typeof node.type !== 'string' || !HEADER_TYPES.has(node.type))
+      else if (!headerType(node.type))
         error = `x-mcp-header on ${where} needs type string, integer or boolean`;
       else if (params.some((p) => p.header.toLowerCase() === header.toLowerCase()))
         error = `x-mcp-header ${header} is used twice`;

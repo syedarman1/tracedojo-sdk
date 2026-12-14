@@ -523,8 +523,9 @@ reject them.
 The proxy tests real services, so isolation is your reset command's job. Model
 requests are real and billed. The agent and MCP servers are trusted local
 processes; the trial deadline kills the agent's process group but is not a
-sandbox. For 2026-07-28 traffic, the proxy does not mirror `x-mcp-header` tool
-parameters into `Mcp-Param-*` headers upstream and does not relay
+sandbox. For 2026-07-28 traffic, the proxy mirrors `x-mcp-header` tool
+parameters into `Mcp-Param-*` headers upstream, as scan and retry do (see
+[Scan for bad input](#scan-for-bad-input)), but does not relay
 `subscriptions/listen` streams over HTTP. A tool fault treats an
 `input_required` result like any other reply, so each retry that carries
 `inputResponses` counts as a new call. Reports from model-fault scenarios need
@@ -535,9 +536,10 @@ proxy reports use the existing schema unchanged.
 
 The sections above test the agent, the side that calls tools. `tracedojo server`
 tests the other side: the MCP server that answers. It talks to the server the way
-an agent would, over stdio or HTTP, and works with both MCP eras: the 2026-07-28
-spec with `server/discover` and the older `initialize` handshake. It detects which
-one your server uses. None of these checks need a model.
+an agent would, over stdio or HTTP, and works with both MCP eras. Reports call
+them `modern` (spec 2026-07-28, which starts with `server/discover`) and `legacy`
+(spec 2025-11-25 and earlier, which start with the `initialize` handshake). It
+detects which one your server uses. None of these checks need a model.
 
 | Command                  | What it checks                                         |
 | ------------------------ | ------------------------------------------------------ |
@@ -598,16 +600,18 @@ the rest.
 By default invalid input goes only to read-only tools: tools with
 `readOnlyHint: true`, or tools you declare as `read`. Write tools are listed as
 skipped. To scan them too, point the config at a sandbox and set
-`"allowWrites": true`. If the config has a `state.probe`, every case reads the
+`"allowWrites": true`; a quick start with `--` or `--url` has no config yet, so
+its skipped line says to write one with `"allowWrites": true`. If the config has a `state.probe`, every case reads the
 state before and after the call. A write tool fails if the state changed after
 an error. A read-only tool fails if any of its calls changed the state, so a
 tool that claims `readOnlyHint` but writes is caught without declaring anything.
 
 Each case breaks one rule of a base input that TraceDojo builds from the
 schema, so a refusal only means something if the base input itself is
-accepted. Before its bad-input cases, every read-only tool gets one valid call
-with that base input; with a probe, this is also the `valid input` case that
-must leave the state as it was. If the tool refuses the base input, its cases
+accepted. Before its bad-input cases, every read-only tool (`readOnlyHint:
+true`, or declared `read`) gets one valid call with that base input, so the
+scan does call those tools with valid input. With a probe, that call is also
+the `valid input` case that must leave the state as it was. If the tool refuses the base input, its cases
 are inconclusive ("could not build a valid input"), not passes. Write tools are
 not called with the base input, since that call would write. Instead, when
 their schema uses `pattern`, `format`, `anyOf`, `oneOf` or `$ref`, rules the
@@ -682,8 +686,12 @@ at a test database or sandbox account, never production. `timeoutMs` (default
 10000) is how long a call may take.
 
 For each tool in `retry.tools`, with the exact `arguments` you give, the check runs
-three times from a fresh reset. A stdio server is restarted each time; an HTTP
-server gets a new connection.
+three times from a fresh reset. A stdio server is restarted each time. An HTTP
+server is not restarted, since TraceDojo did not start it: it only gets a new
+connection, so anything it keeps in memory between requests, such as a dedupe
+cache, carries over from one run to the next. Make `state.reset` clear that
+too, or the later runs may pass only because the server remembers the earlier
+ones.
 
 1. **Once:** call the tool, then probe. This is the state to match.
 2. **Lost reply:** call, receive the reply and throw it away, resend the same
@@ -748,8 +756,10 @@ The demo runs the retry check against a payments MCP server bundled with the
 package, with no setup, in a few seconds. The buggy version ignores the
 `idempotencyKey`, so both retries charge the customer twice and fail. The fixed
 version returns the original charge for a repeated key and passes. The server and
-its state script are in the package's `templates/server` folder if you want to
-read them.
+its state script ship in the package's `templates/server` folder, which after an
+install is `node_modules/@tracedojo/sdk/templates/server`
+(`payments-server.mjs`, `payments-tools.mjs` and `state.mjs`), if you want to read
+them or copy them as a starting point.
 
 ## Track scenarios across commits
 
@@ -872,7 +882,9 @@ proxy marks that run inconclusive (`tool_contract`) when it sees the state chang
 Declare the tool `write` to test it as one.
 
 Scenarios follow the table above, and `--tools` and `--faults` filter them the
-same way. Your hand-written scenarios stay first, including model faults, and a
+same way. A server often lists more tools than your agent uses, so pass
+`--tools` with the ones your agent calls, such as
+`--tools reserve_slot,list_bookings`, to spend the 10 scenarios on them. Your hand-written scenarios stay first, including model faults, and a
 generated case is skipped when one of them already covers that tool and fault. A
 proxy config holds 10 scenarios, so the generated cases take turns: every tool
 gets one, write tools first, before any tool gets a second. Cases that do not fit
@@ -880,8 +892,10 @@ are listed by name, never dropped silently. Run again with `--tools` or `--fault
 and a new `--out` to cover them.
 
 The new file goes next to the source config (default `<name>.matrix.json`),
-because its relative commands resolve against that folder. It never overwrites a
-file, and the source config is not changed. Tool names outside letters, digits,
+because its relative commands resolve against that folder. It never overwrites an
+existing file, and the source config is not changed. The command prints each
+tool's kind and why: `declared in "tools"`, `readOnlyHint: true`,
+`readOnlyHint: false`, or `no readOnlyHint`. Tool names outside letters, digits,
 `_` and `-` are listed and skipped.
 
 ### Adapter contract

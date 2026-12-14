@@ -13,7 +13,8 @@ export const serverUsage = `Use: tracedojo server <scan|retry|demo> ...
   tracedojo server scan -- node server.mjs # no config
   tracedojo server scan --url http://127.0.0.1:3000/mcp
   tracedojo server retry config.json       # does a retried write apply once?
-  tracedojo server demo                    # the retry check on a bundled payments server`;
+  tracedojo server demo                    # the retry check on a bundled payments server
+  Docs: https://tracedojo.com/docs#test-your-mcp-server`;
 
 const handlers: Record<string, ServerHandler> = {
   scan: runScan,

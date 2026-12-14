@@ -274,6 +274,9 @@ test('tracedojo server scan runs from a config, a command or a URL', async () =>
     assert.equal(quick.code, 0, quick.err + quick.out);
     assert.match(quick.out, /PASS\s+scan list_charges/);
     assert.match(quick.out, /Skipped write tools .*charge, refund/);
+    // There is no config to edit yet, so the hint says to write one.
+    assert.match(quick.out, /write a config with "allowWrites": true/);
+    assert.doesNotMatch(quick.out, /set "allowWrites"/);
 
     // --url against the HTTP fixture.
     http = spawn(process.execPath, [servers.modern, '--http', '0'], {

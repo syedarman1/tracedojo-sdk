@@ -157,7 +157,9 @@ Without a state probe the result is inconclusive, never a pass.
 and an unknown method, and prints each input, the reply and the verdict: pass,
 crash, hang, accepted bad input, or, with a state probe, a read-only tool that
 changed state (and, with `"allowWrites": true` in a sandbox, wrote on rejected
-input). A refusal for an unrelated reason, such as HTTP 401, is inconclusive. See
+input). A refusal for an unrelated reason, such as HTTP 401, is inconclusive, and
+so is every case of a tool that refuses the valid base input the cases are built
+from. See
 [Test your MCP server](https://tracedojo.com/docs#test-your-mcp-server) for the
 config.
 
