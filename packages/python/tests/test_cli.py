@@ -214,7 +214,9 @@ def test_demo_points_to_explain_and_explain_needs_no_account(tmp_path: Path):
     assert "The agent received this result." in before.stdout
     after = cli("explain", "demo/after.json", cwd=tmp_path)
     assert after.returncode == 0, after.stderr
-    assert after.stdout.startswith("All ") and after.stdout.strip().endswith("runs passed.")
+    assert "All 2 runs passed: 1 control and 1 fault run." in after.stdout
+    assert "What the agent saw:" in after.stdout and "What changed:" in after.stdout
+    assert "Failed checks:" not in after.stdout
     assert cli("explain", cwd=tmp_path).returncode == 2
     assert cli("explain", "demo/before.json", "--out", "x", cwd=tmp_path).returncode == 2
 

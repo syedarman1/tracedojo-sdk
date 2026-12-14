@@ -18,11 +18,11 @@ JavaScript one for the same workflow.
 Python 3.10 or later. No runtime dependencies.
 
 ```sh
-pip install tracedojo==0.8.4
-pip install "tracedojo[langgraph]==0.8.4"  # with the LangGraph adapter
+pip install tracedojo==0.8.5
+pip install "tracedojo[langgraph]==0.8.5"  # with the LangGraph adapter
 ```
 
-Or run it without installing: `uvx tracedojo@0.8.4 demo`.
+Or run it without installing: `uvx tracedojo@0.8.5 demo`.
 
 ## See a failure and its fix
 
@@ -44,7 +44,7 @@ tracedojo explain .tracedojo/demo-<id>/before.json
 their expected and actual values, the faults TraceDojo injected (which the agent
 never sees), what the agent saw, and what changed, including whether the agent
 received the result of each committed write. It prints the same text as
-`npx tracedojo@0.8.4 explain` for the same report. `tracedojo --version` prints the
+`npx tracedojo@0.8.5 explain` for the same report. `tracedojo --version` prints the
 installed version.
 
 ## Test your agent

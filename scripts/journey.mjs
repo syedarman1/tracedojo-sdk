@@ -487,7 +487,7 @@ async function journey(c, versions, demoLines) {
       assert.ok(before.includes(heading), `explain before.json has no "${heading}".\n${before}`);
     assert.match(before, /lost-confirmation/);
     const after = await cli(c, ['explain', relative(project, join(demoDir, 'after.json'))], project, 0);
-    assert.match(after, /All \d+ runs passed\./, `explain after.json should say every run passed.\n${after}`);
+    assert.match(after, /All 2 runs passed: 1 control and 1 fault run\.[\s\S]*What changed:/, `explain after.json should say every run passed and show the fault run.\n${after}`);
   });
 
   const adapter = python ? 'dojo/adapter.py' : 'dojo/adapter.mjs';

@@ -79,7 +79,9 @@ test('demo points to explain, and explain prints the failure without an account'
     { encoding: 'utf8' },
   );
   assert.equal(passed.status, 0, passed.stderr);
-  assert.match(passed.stdout, /All \d+ runs passed\./);
+  assert.match(passed.stdout, /All 2 runs passed: 1 control and 1 fault run\./);
+  assert.match(passed.stdout, /What the agent saw:/);
+  assert.match(passed.stdout, /What changed:/);
   const missing = spawnSync(process.execPath, [cli, 'explain'], { encoding: 'utf8' });
   assert.equal(missing.status, 2);
 });
