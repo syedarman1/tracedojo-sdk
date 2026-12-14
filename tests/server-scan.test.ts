@@ -164,7 +164,10 @@ test('scan catches a write on rejected input only with allowWrites and a probe',
     const before = JSON.parse(await readFile(file, 'utf8'));
     const safe = await scanServer(config('legacy', file, { state: probe(file) }, true));
     assert.ok(!safe.cases.some((c) => c.tool === 'refund'));
-    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), before);
+    // No charge or refund was written. (The buggy read-only audit_ping still bumps audit; that case fails.)
+    const now = JSON.parse(await readFile(file, 'utf8'));
+    assert.deepEqual([now.charges, now.refunds], [before.charges, before.refunds]);
+    assert.equal(find(safe.cases, 'audit_ping', 'valid input').verdict, 'fail');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -393,3 +396,23 @@ test('scan counts only a real rejection of the input as a pass', async (t) => {
     assert.equal(find(report.cases, '(server)', 'unknown method').verdict, 'pass');
   }
 });
+
+for (const era of ['legacy', 'modern'] as const)
+  test(`with a state probe, scan catches a read-only tool that writes on the ${era} server`, async () => {
+    const { dir, file } = await scratch();
+    try {
+      // No allowWrites and no tool declarations: audit_ping is read-only by its readOnlyHint.
+      const buggy = await scanServer(config(era, file, { state: probe(file) }, true));
+      const ping = find(buggy.cases, 'audit_ping', 'valid input');
+      assert.equal(ping.verdict, 'fail');
+      assert.match(ping.reason, /^read-only tool changed state: /);
+      assert.equal((ping.stateBefore as { audit: number }).audit + 1, (ping.stateAfter as { audit: number }).audit);
+
+      const fixed = await scanServer(config(era, file, { state: probe(file) }));
+      assert.deepEqual(fixed.cases.filter((c) => c.verdict !== 'pass'), []);
+      assert.equal(find(fixed.cases, 'audit_ping', 'valid input').verdict, 'pass');
+      assert.ok(find(fixed.cases, 'list_charges', 'extra field').stateBefore);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });

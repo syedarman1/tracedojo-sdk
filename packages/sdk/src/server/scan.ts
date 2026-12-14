@@ -243,6 +243,24 @@ function judge(outcome: Outcome, what: string, expect: Expect): Pick<ServerCase,
   }
 }
 
+/** Judge a valid call to a read-only tool. Only the state probe can fail it, unless it hangs or crashes. */
+function judgeValid(outcome: Outcome): Pick<ServerCase, 'verdict' | 'reason' | 'reply'> {
+  if (outcome.kind === 'reply') {
+    const reply = outcome.message as Json;
+    const result = outcome.message.result;
+    return isObject(result) && result.isError !== true
+      ? { verdict: 'pass', reply, reason: 'read-only: a valid call succeeded and the state probe did not change.' }
+      : {
+          verdict: 'inconclusive',
+          reply,
+          reason: `the valid call did not succeed (${describe(outcome)}), so it cannot show whether the tool writes.`,
+        };
+  }
+  if (outcome.kind === 'hang' || outcome.kind === 'crash') return judge(outcome, 'a valid input', 'input');
+  if (outcome.kind === 'bad_reply' && outcome.status >= 500) return judge(outcome, 'a valid input', 'input');
+  return { verdict: 'inconclusive', reason: `${describe(outcome)}.` };
+}
+
 export interface ScanOptions {
   /** Folder that relative cwd paths in the config are read against. Default: the current folder. */
   baseDir?: string;
@@ -253,8 +271,9 @@ export interface ScanOptions {
 /**
  * Send invalid input to every tool the config allows, plus an unknown tool
  * name and an unknown method, and judge each answer. Read-only tools only,
- * unless the config sets allowWrites. With a state probe, write-tool cases
- * must also leave the state unchanged.
+ * unless the config sets allowWrites. With a state probe, every tool case is
+ * probed: a write tool must not write on rejected input, and a read-only tool
+ * gets one extra valid call and must never change the state.
  */
 export async function scanServer(config: ServerConfig, options: ScanOptions = {}): Promise<ScanReport> {
   const base = resolve(options.baseDir ?? '.');
@@ -300,9 +319,11 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
     name: string,
     what: string,
     send: () => Promise<Outcome>,
-    checkState: boolean,
-    expect: Expect = 'input',
+    /** Probe around the call: a write tool must not write on rejected input, a read tool must never write. */
+    stateKind: 'read' | 'write' | undefined,
+    expect: Expect | 'valid' = 'input',
   ) => {
+    const checkState = !!stateKind && !!probe;
     if (down) {
       cases.push({
         check: 'scan',
@@ -321,7 +342,7 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
       return;
     }
     const outcome = await send();
-    const judged = judge(outcome, what, expect);
+    const judged = expect === 'valid' ? judgeValid(outcome) : judge(outcome, what, expect);
     const entry: ServerCase = { check: 'scan', tool, case: name, ...judged, sent: outcome.sent as Json };
     if (checkState) {
       try {
@@ -329,7 +350,12 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
         entry.stateBefore = stateBefore;
         entry.stateAfter = stateAfter;
         if (canonical(stateAfter) !== canonical(stateBefore!)) {
-          if (judged.verdict === 'pass')
+          if (stateKind === 'read')
+            Object.assign(entry, {
+              verdict: 'fail',
+              reason: `read-only tool changed state: the state probe changed after ${what}, but ${tool} is marked read-only.${judged.verdict === 'fail' ? ` Also ${judged.reason}` : ''}`,
+            });
+          else if (judged.verdict === 'pass')
             Object.assign(entry, {
               verdict: 'fail',
               reason: `wrote on rejected input: the server ${judged.reason.replace(/^rejected: the server /, '').replace(/\.$/, '')}, but the state probe changed.`,
@@ -356,18 +382,23 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
         });
         continue;
       }
+      // With a probe, a read-only tool also gets one valid call: it must leave the state as it was.
+      if (kind === 'read' && probe) {
+        const args = validArguments(isObject(tool.inputSchema) ? tool.inputSchema : {});
+        await attempt(tool.name, 'valid input', 'a valid call', () => client.callTool(tool.name, args), 'read', 'valid');
+      }
       for (const input of scanCases(tool))
         await attempt(
           tool.name,
           input.case,
           `input with a ${input.case}`,
           () => client.callTool(tool.name, input.arguments),
-          kind === 'write' && !!probe,
+          kind,
         );
     }
     const unknown = 'tracedojo_unknown_tool';
-    await attempt(unknown, 'unknown tool', 'a tool name the server does not list', () => client.callTool(unknown, {}), false, 'unknown tool');
-    await attempt('(server)', 'unknown method', 'a method the server does not have', () => client.request('tracedojo/unknown_method', {}), false, 'unknown method');
+    await attempt(unknown, 'unknown tool', 'a tool name the server does not list', () => client.callTool(unknown, {}), undefined, 'unknown tool');
+    await attempt('(server)', 'unknown method', 'a method the server does not have', () => client.request('tracedojo/unknown_method', {}), undefined, 'unknown method');
   } finally {
     await client.close({ graceMs: 0 }).catch(() => undefined);
   }
