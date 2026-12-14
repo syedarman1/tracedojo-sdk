@@ -496,3 +496,40 @@ execFileSync(process.execPath, [${JSON.stringify(stateScript)}, 'reset'], { stdi
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('the CLI exits promptly when an HTTP server never answers the session DELETE', async (t) => {
+  const { createServer } = await import('node:http');
+  // A legacy HTTP server with sessions whose DELETE never gets an answer.
+  const server = createServer((request, response) => {
+    if (request.method === 'DELETE') return;
+    let body = '';
+    request.on('data', (chunk) => (body += chunk));
+    request.on('end', () => {
+      const m = JSON.parse(body);
+      const send = (status: number, o?: object) => {
+        response.writeHead(status, { 'content-type': 'application/json', 'mcp-session-id': 's1' });
+        response.end(o ? JSON.stringify(o) : undefined);
+      };
+      if (m.method === 'server/discover') return send(400, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'no session' } });
+      if (m.id === undefined) return send(202);
+      if (m.method === 'initialize')
+        return send(200, { jsonrpc: '2.0', id: m.id, result: { protocolVersion: '2025-11-25', capabilities: {}, serverInfo: { name: 'h', version: '1' } } });
+      if (m.method === 'tools/list') return send(200, { jsonrpc: '2.0', id: m.id, result: { tools: [] } });
+      send(200, { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } });
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/mcp`;
+  const started = Date.now();
+  const result = await Promise.race([
+    run(['server', 'scan', '--url', url]),
+    new Promise<undefined>((done) => setTimeout(done, 10000).unref()),
+  ]);
+  assert.ok(result, 'the CLI was still running after 10 seconds');
+  assert.equal(result.code, 3, result.out + result.err);
+  assert.ok(Date.now() - started < 8000);
+});

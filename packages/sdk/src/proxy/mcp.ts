@@ -386,10 +386,13 @@ export class HttpChannel implements Channel {
     if (this.#closed) return;
     this.#closed = true;
     this.#controller.abort();
+    // A server that never answers the DELETE must not keep the process alive.
     if (this.#session && endSession)
-      void fetch(this.url, { method: 'DELETE', headers: this.#headers() }).catch(
-        () => undefined,
-      );
+      void fetch(this.url, {
+        method: 'DELETE',
+        headers: this.#headers(),
+        signal: AbortSignal.timeout(2000),
+      }).catch(() => undefined);
     this.onClose();
   }
 }
