@@ -33,6 +33,7 @@ import { faultPackIds } from "./fault-packs.js";
 import { createTraceStarter } from "./langsmith-starter.js";
 import { writeFaultMatrix, testFaultMatrix } from "./matrix-cli.js";
 import type { MatrixOptions } from "./matrix.js";
+import { runMatrixDiscover } from "./matrix-discover.js";
 import { serveMcp } from "./mcp/server.js";
 import { sdkVersion } from "./version.js";
 import {
@@ -67,6 +68,7 @@ const help = `TraceDojo — test your agent against controlled tool failures
   tracedojo test
   tracedojo matrix --out dojo/matrix.json
   tracedojo matrix --tools reserve_slot --faults timeout_after,duplicate_delivery --out dojo/matrix.json
+  tracedojo matrix dojo/proxy.json --discover          # tools and faults from the live MCP servers
   tracedojo test-matrix dojo/matrix.json --adapter dojo/adapter.mjs --out matrix-reports
   tracedojo test --config dojo/workflow.json --adapter dojo/adapter.mjs --out dojo-report.json
   tracedojo proxy --config dojo/proxy.json --out proxy-report.json
@@ -104,6 +106,10 @@ matrix reads declared tool kinds and generates editable suites without running a
   --config  Task, starting state, checks, and optional existing scenarios
   --tools   Optional comma-separated tool names (default: every declared tool)
   --faults  Optional comma-separated fault types; stale_read is opt-in
+matrix proxy.json --discover lists tools from the config's real MCP servers
+(tools/list only), takes kinds from readOnlyHint (no hint means write), and
+writes a NEW proxy config next to it (default proxy.matrix.json) with up to 10
+scenarios. --tools and --faults filter; cases that do not fit are listed.
 test-matrix saves a normal report per suite plus index.json in a NEW directory.
 Review generated scenarios and expected outcomes before running paid model adapters.
 
@@ -202,6 +208,7 @@ async function main() {
       "fault-pack": { type: "boolean" },
       tools: { type: "string" },
       faults: { type: "string" },
+      discover: { type: "boolean" },
       commit: { type: "string" },
       port: { type: "string" },
       scenarios: { type: "string" },
@@ -224,6 +231,10 @@ async function main() {
   }
   if (!command || values.help) {
     console.log(help);
+    return;
+  }
+  if (command === "matrix" && values.discover) {
+    await runMatrixDiscover(positionals, values);
     return;
   }
   if (command === "matrix" || command === "test-matrix") {
