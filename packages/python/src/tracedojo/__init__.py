@@ -30,7 +30,7 @@ from .schema import (
 )
 from .signal import Cancelled, Signal
 
-__version__ = "0.8.5"
+__version__ = "0.9.0"
 
 __all__ = [
     "Adapter",
