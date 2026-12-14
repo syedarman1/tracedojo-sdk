@@ -84,6 +84,26 @@ export async function connectServer(
   return client;
 }
 
+/**
+ * Learn a server's era with the same probe connectServer uses, then
+ * disconnect. undefined when the server could not be reached or rejected
+ * both handshakes.
+ */
+export async function detectEra(
+  spec: ProxyServer,
+  options: ConnectOptions = {},
+): Promise<Era | undefined> {
+  const client = new McpClient(spec, options);
+  try {
+    await client.open();
+  } catch {
+    // open() already closed what it started; era is set if the probe got that far.
+    return client.era;
+  }
+  await client.close({ graceMs: 0 }).catch(() => undefined);
+  return client.era;
+}
+
 /** A dual-era MCP client for testing a server: it reports hangs, crashes and dropped replies as outcomes. */
 export class McpClient {
   era: Era | undefined;

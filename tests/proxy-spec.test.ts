@@ -16,8 +16,8 @@ const server = resolve('tests/fixtures/server/discover-server.mjs');
 const stateScript = resolve('tests/fixtures/server/state.mjs');
 
 /** Start the modern fixture in HTTP mode on a free port. */
-async function startHttp(stateFile: string) {
-  const child = spawn(process.execPath, [server, '--http', '0'], {
+async function startHttp(stateFile: string, fixture = server) {
+  const child = spawn(process.execPath, [fixture, '--http', '0'], {
     env: { ...process.env, STATE_FILE: stateFile },
     stdio: ['ignore', 'pipe', 'ignore'],
   });
@@ -37,17 +37,18 @@ async function run(
   mode: 'stdio' | 'http',
   upstream: 'stdio' | 'http',
   scenarios: unknown[],
+  { agentFile = agent, serverFile = server }: { agentFile?: string; serverFile?: string } = {},
 ) {
   const dir = await mkdtemp(join(tmpdir(), 'dojo-proxy-spec-'));
   const stateFile = join(dir, 'state.json');
   let child: ChildProcess | undefined;
   try {
     let spec: object = {
-      command: [process.execPath, server],
+      command: [process.execPath, serverFile],
       env: { STATE_FILE: stateFile },
     };
     if (upstream === 'http') {
-      const started = await startHttp(stateFile);
+      const started = await startHttp(stateFile, serverFile);
       child = started.child;
       spec = { url: started.url };
     }
@@ -59,7 +60,7 @@ async function run(
       agent: {
         id: 'modern-agent',
         version: '1',
-        command: [process.execPath, agent],
+        command: [process.execPath, agentFile],
         env: { TRACEDOJO_CLI: cli, MCP_MODE: mode },
       },
       servers: { payments: spec },
@@ -199,3 +200,26 @@ writeFileSync(process.env.TRACEDOJO_COMPLETION_FILE, JSON.stringify({ status: 'c
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+const dualAgent = resolve('tests/fixtures/proxy/dual-agent.mjs');
+const legacyServer = resolve('tests/fixtures/server/payments-server.mjs');
+
+for (const upstream of ['http', 'stdio'] as const)
+  test(`a dual-era agent falls back to initialize through the proxy when the ${upstream} upstream is legacy`, async () => {
+    // On main a sessionless 2026-07-28 request got 400 with a non-modern
+    // -32000 error, the signal to fall back. A legacy upstream must keep it.
+    const batch = await run('http', upstream, [fault('timeout_after')], {
+      agentFile: dualAgent,
+      serverFile: legacyServer,
+    });
+    workflowBatchSchema.parse(batch);
+    assert.equal(batch.baseline.status, 'passed', JSON.stringify(batch.baseline.completion));
+    assert.deepEqual(batch.baseline.completion?.output, { era: 'legacy', discoverStatus: 400, code: -32000 });
+  });
+
+for (const upstream of ['http', 'stdio'] as const)
+  test(`a dual-era agent stays on 2026-07-28 through the proxy when the ${upstream} upstream is modern`, async () => {
+    const batch = await run('http', upstream, [fault('timeout_after')], { agentFile: dualAgent });
+    assert.equal(batch.baseline.status, 'passed', JSON.stringify(batch.baseline.completion));
+    assert.deepEqual(batch.baseline.completion?.output, { era: 'modern', discoverStatus: 200 });
+  });

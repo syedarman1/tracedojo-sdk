@@ -354,7 +354,7 @@ export class HttpChannel implements Channel {
           jsonrpc: '2.0',
           id: message.id,
           error: { code: -32603, message: 'The upstream MCP request failed.' },
-        });
+        }, status);
       }
     })();
   }

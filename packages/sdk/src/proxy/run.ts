@@ -48,6 +48,7 @@ import {
 import { defaultOrigins, handleModelRequest, type Provider } from './model.js';
 import { ProxyTrial, Stop, type Issue } from './trial.js';
 import { loadModelScript, startScriptedModel } from '../model/server.js';
+import { detectEra, type Era } from '../server/client.js';
 
 export { parseProxyConfig, proxyConfigSchema } from './config.js';
 export type { ProxyConfig } from './config.js';
@@ -84,9 +85,10 @@ class McpSession {
   constructor(
     private readonly trial: ProxyTrial,
     private readonly upstream: Channel,
-    private readonly toAgent: (message: Message) => void,
+    /** status: the upstream HTTP status of the response that carried a relayed message. */
+    private readonly toAgent: (message: Message, status?: number) => void,
   ) {
-    upstream.onMessage = (message) => this.#fromUpstream(message);
+    upstream.onMessage = (message, status) => this.#fromUpstream(message, status);
     upstream.onClose = () => {
       for (const { reject } of this.#pending.values()) reject();
       this.#pending.clear();
@@ -135,7 +137,7 @@ class McpSession {
       this.upstream.send({ jsonrpc: '2.0', id, method: 'tools/call', params });
     });
   }
-  #fromUpstream(message: Message) {
+  #fromUpstream(message: Message, status?: number) {
     if (message.id !== undefined && message.method === undefined) {
       const key = JSON.stringify(message.id);
       const pending = this.#pending.get(key);
@@ -164,7 +166,7 @@ class McpSession {
               );
       }
     }
-    this.toAgent(message);
+    this.toAgent(message, status);
   }
   close() {
     this.upstream.close();
@@ -233,8 +235,15 @@ interface ActiveTrial {
 
 interface HttpEntry {
   session: McpSession;
-  waiters: Map<string, (m: Message) => void>;
+  waiters: Map<string, (m: Message, status?: number) => void>;
 }
+
+/** The reply a legacy endpoint gives a request with no session: dual-era clients fall back to initialize on it. */
+const MISSING_SESSION = {
+  jsonrpc: '2.0',
+  id: null,
+  error: { code: -32000, message: 'Unknown or missing MCP session.' },
+} as const;
 
 /** HTTP status the 2026-07-28 transport gives a single JSON-RPC error reply. */
 function modernStatus(reply: Message): number {
@@ -311,7 +320,7 @@ export async function runProxy(
   const openSession = (
     server: string,
     current: ActiveTrial,
-    toAgent: (message: Message) => void,
+    toAgent: (message: Message, status?: number) => void,
   ) => {
     const spec = servers[server]!;
     const upstream: Channel =
@@ -329,6 +338,16 @@ export async function runProxy(
   const json = (response: ServerResponse, status: number, body: Json) => {
     response.writeHead(status, { 'content-type': 'application/json' });
     response.end(JSON.stringify(body));
+  };
+  // Each upstream's era, learned once per run with the server client's probe.
+  const eras = new Map<string, Promise<Era | undefined>>();
+  const upstreamEra = (server: string) => {
+    let era = eras.get(server);
+    if (!era) {
+      era = detectEra(servers[server]!, { baseDir: base, stderr: output });
+      eras.set(server, era);
+    }
+    return era;
   };
   const handleMcp = async (
     server: string,
@@ -354,33 +373,33 @@ export async function runProxy(
     const parsed: unknown = JSON.parse(await readBody(request, 20_000_000));
     const messages = (Array.isArray(parsed) ? parsed : [parsed]).filter(isMessage);
     const open = (): HttpEntry => {
-      const waiters = new Map<string, (m: Message) => void>();
-      const session = openSession(server, current, (message) => {
+      const waiters = new Map<string, (m: Message, status?: number) => void>();
+      const session = openSession(server, current, (message, status) => {
         if (message.id === undefined || message.method !== undefined) return;
         const key = JSON.stringify(message.id);
         const waiter = waiters.get(key);
         waiters.delete(key);
-        waiter?.(message);
+        waiter?.(message, status);
       });
       return { session, waiters };
     };
     let id = typeof sessionId === 'string' ? sessionId : undefined;
     let entry = id ? current.http.get(id) : undefined;
     // 2026-07-28 has no initialize and no sessions: each request carries its
-    // version in _meta. Relay those over one shared upstream connection.
+    // version in _meta. Relay those over one shared upstream connection, but
+    // only to a modern upstream. A legacy upstream gets the legacy answer, so
+    // a dual-era agent falls back to initialize as it would without the proxy.
     if (
       !entry &&
+      !id &&
       messages.length > 0 &&
-      messages.every((m) => messageProtocolVersion(m) !== undefined)
+      messages.every((m) => messageProtocolVersion(m) !== undefined) &&
+      (await upstreamEra(server)) !== 'legacy'
     )
       return relayStateless(server, current, open, parsed, messages, response);
     if (!entry) {
       if (id || !messages.some((m) => m.method === 'initialize'))
-        return json(response, id ? 404 : 400, {
-          jsonrpc: '2.0',
-          id: null,
-          error: { code: -32000, message: 'Unknown or missing MCP session.' },
-        });
+        return json(response, id ? 404 : 400, MISSING_SESSION);
       id = randomUUID();
       entry = open();
       current.http.set(id, entry);
@@ -421,9 +440,11 @@ export async function runProxy(
     ]);
   /**
    * Relay sessionless 2026-07-28 messages. Request ids are rewritten so
-   * concurrent agents sharing the upstream connection cannot collide, no
-   * session id is minted, and spec status codes (404 for an unknown method,
-   * 400 for version and header errors) reach the agent.
+   * concurrent agents sharing the upstream connection cannot collide, and no
+   * session id is minted. A reply that came over HTTP keeps the upstream's
+   * status; tool results the proxy shaped, and stdio replies, get the spec
+   * status for their body (404 for an unknown method, 400 for version and
+   * header errors).
    */
   const relayStateless = async (
     server: string,
@@ -439,7 +460,7 @@ export async function runProxy(
       current.stateless.set(server, entry);
     }
     const { session, waiters } = entry;
-    const answers: Promise<Message>[] = [];
+    const answers: Promise<{ reply: Message; status?: number }>[] = [];
     for (const message of messages) {
       if (message.method === undefined || message.id === undefined) {
         session.fromAgent(message);
@@ -447,10 +468,12 @@ export async function runProxy(
       }
       const original = message.id;
       const relayId = `tracedojo-http-${randomUUID()}`;
+      // Tool calls are answered by the trial, not relayed: no upstream status.
+      const tool = message.method === 'tools/call';
       answers.push(
-        new Promise<Message>((done) =>
-          waiters.set(JSON.stringify(relayId), (reply) =>
-            done({ ...reply, id: original }),
+        new Promise((done) =>
+          waiters.set(JSON.stringify(relayId), (reply, status) =>
+            done({ reply: { ...reply, id: original }, ...(tool || status === undefined ? {} : { status }) }),
           ),
         ),
       );
@@ -463,8 +486,10 @@ export async function runProxy(
     const results = await untilClosed(current, Promise.all(answers));
     if (!results)
       return json(response, 503, { error: 'The TraceDojo trial ended.' });
-    if (Array.isArray(parsed)) return json(response, 200, results);
-    json(response, modernStatus(results[0]!), results[0]!);
+    if (Array.isArray(parsed))
+      return json(response, 200, results.map((r) => r.reply));
+    const { reply, status } = results[0]!;
+    json(response, status ?? modernStatus(reply), reply);
   };
 
   const standIn = script ? await startScriptedModel(script) : undefined;

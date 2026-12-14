@@ -449,7 +449,11 @@ The agent's own code does not change. Its configuration does:
   (its `_meta` carries `io.modelcontextprotocol/protocolVersion`) needs no
   session on the HTTP endpoint, `server/discover` passes through, and each
   upstream HTTP request gets the `MCP-Protocol-Version`, `Mcp-Method` and
-  `Mcp-Name` headers that match its body. Results the proxy makes up for a fault
+  `Mcp-Name` headers that match its body. The proxy learns each upstream's
+  version once per run, the same way `tracedojo server` does. If the upstream
+  only speaks the older version, a sessionless 2026-07-28 request gets the
+  older answer (400, "Unknown or missing MCP session."), so an agent that
+  speaks both falls back to `initialize` as it would without the proxy. Results the proxy makes up for a fault
   carry `resultType: "complete"` for these agents, as that revision requires.
 - **Model APIs:** the agent process receives `OPENAI_BASE_URL`
   (`http://127.0.0.1:7357/openai/v1`) and `ANTHROPIC_BASE_URL`
