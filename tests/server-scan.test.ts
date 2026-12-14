@@ -533,3 +533,36 @@ test('the CLI exits promptly when an HTTP server never answers the session DELET
   assert.equal(result.code, 3, result.out + result.err);
   assert.ok(Date.now() - started < 8000);
 });
+
+test('server scan and retry create the --out folder and never overwrite a saved report', async () => {
+  const { dir, file } = await scratch();
+  try {
+    const path = join(dir, 'server.json');
+    await writeFile(
+      path,
+      JSON.stringify({
+        schemaVersion: 'server/1',
+        id: 'payments',
+        server: { command: [process.execPath, servers.legacy], env: { STATE_FILE: file } },
+        state: { reset: [process.execPath, stateScript, 'reset'], ...probe(file) },
+        retry: { tools: { charge: { arguments: { customerId: 'cus_1', amount: 500, currency: 'usd', idempotencyKey: 'k' } } } },
+        timeoutMs: 3000,
+      }),
+    );
+    for (const command of ['scan', 'retry']) {
+      const out = join(dir, 'nested', command, 'report.json');
+      const first = await run(['server', command, path, '--out', out]);
+      assert.equal(first.code, 0, first.out + first.err);
+      const saved = await readFile(out, 'utf8');
+      assert.equal(JSON.parse(saved).schemaVersion, 'server-report/1');
+      const again = await run(['server', command, path, '--out', out]);
+      assert.equal(again.code, 2, again.out + again.err);
+      assert.match(again.err, /already exists, and TraceDojo never overwrites a saved report/);
+      // Refused before anything ran: no report printed, the old file kept.
+      assert.doesNotMatch(again.out, /passed/);
+      assert.equal(await readFile(out, 'utf8'), saved);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

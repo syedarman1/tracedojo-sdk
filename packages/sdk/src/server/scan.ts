@@ -2,7 +2,7 @@
 // Copyright 2026 Syed Arman
 
 import { execFile } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { boundedJson, type Json } from '../schema.js';
 import { expandRecord } from '../proxy/config.js';
@@ -11,6 +11,7 @@ import { parseServerConfig, type ServerConfig } from './config.js';
 import {
   BAD_INPUT,
   formatServerReport,
+  reserveOut,
   serverExitCode,
   type ServerCase,
   type ServerHandler,
@@ -541,14 +542,20 @@ export const runScan: ServerHandler = async (argv) => {
     console.error(`${error instanceof Error ? error.message : String(error)}\n${scanUsage}`);
     return BAD_INPUT;
   }
+  const out = await reserveOut(args.out);
+  if (typeof out === 'string') {
+    console.error(out);
+    return BAD_INPUT;
+  }
   let report: ScanReport;
   try {
     report = await scanServer(config, { baseDir, stderr: 'ignore' });
   } catch (error) {
+    await out?.release();
     console.error(error instanceof Error ? error.message : String(error));
     return BAD_INPUT;
   }
   process.stdout.write(formatScanReport(report));
-  if (args.out) await writeFile(resolve(args.out), `${JSON.stringify(report, null, 2)}\n`);
+  await out?.save(report);
   return scanExitCode(report);
 };

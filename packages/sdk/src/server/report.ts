@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Syed Arman
 
+import { mkdir, open, unlink } from 'node:fs/promises';
+import { dirname, relative, resolve } from 'node:path';
 import type { Json } from '../schema.js';
 import type { Era } from './client.js';
 
@@ -76,4 +78,43 @@ export function formatServerReport(report: ServerReport): string {
     `${count('pass')} passed, ${count('fail')} failed, ${count('inconclusive')} inconclusive.`,
   );
   return lines.join('\n') + '\n';
+}
+
+/** A reserved --out file: written once with save(), or removed with release() if the check never finished. */
+export interface ReservedOut {
+  save(report: unknown): Promise<void>;
+  release(): Promise<void>;
+}
+
+/**
+ * Reserve an --out path before the check runs, as test and proxy do: the
+ * parent folder is created, and an existing file is never overwritten.
+ * Returns an error message instead when the file already exists.
+ */
+export async function reserveOut(out: string | undefined): Promise<ReservedOut | string | undefined> {
+  if (!out) return undefined;
+  const destination = resolve(out);
+  await mkdir(dirname(destination), { recursive: true });
+  let file;
+  try {
+    file = await open(destination, 'wx', 0o600);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    const name = relative(process.cwd(), destination) || destination;
+    return `${name} already exists, and TraceDojo never overwrites a saved report. Pass a new --out path, or delete the old file and run again.`;
+  }
+  let done = false;
+  return {
+    async save(report) {
+      await file.writeFile(`${JSON.stringify(report, null, 2)}\n`);
+      await file.close();
+      done = true;
+    },
+    async release() {
+      if (done) return;
+      done = true;
+      await file.close();
+      await unlink(destination).catch(() => undefined);
+    },
+  };
 }

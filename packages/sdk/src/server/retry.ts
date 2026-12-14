@@ -2,7 +2,7 @@
 // Copyright 2026 Syed Arman
 
 import { execFile } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ZodError } from 'zod';
@@ -13,6 +13,7 @@ import { parseServerConfig, type ServerConfig } from './config.js';
 import {
   BAD_INPUT,
   formatServerReport,
+  reserveOut,
   serverExitCode,
   type ServerCase,
   type ServerHandler,
@@ -552,14 +553,20 @@ export const runRetry: ServerHandler = async (argv) => {
     console.error(retryUsage);
     return BAD_INPUT;
   }
+  const reserved = await reserveOut(out);
+  if (typeof reserved === 'string') {
+    console.error(reserved);
+    return BAD_INPUT;
+  }
   let report: ServerReport;
   try {
     report = await runRetryCheck(config, { baseDir: dirname(path) });
   } catch (error) {
+    await reserved?.release();
     console.error(error instanceof Error ? error.message : String(error));
     return BAD_INPUT;
   }
   process.stdout.write(formatServerReport(report));
-  if (out) await writeFile(resolve(out), JSON.stringify(report, null, 2) + '\n');
+  await reserved?.save(report);
   return serverExitCode(report);
 };

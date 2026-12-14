@@ -543,7 +543,9 @@ one your server uses. None of these checks need a model.
 | `tracedojo server demo`  | The retry check on a bundled payments server           |
 
 Scan and retry read the same `server/1` config. Both write a `server-report/1`
-JSON file with `--out` and use the same exit codes: 0 every case passed, 1 any
+JSON file with `--out`, creating its folder; like `test` and `proxy`, they never
+overwrite an existing file and stop before running if it is there. Both use the
+same exit codes: 0 every case passed, 1 any
 failed, 2 bad config or a command that could not run, 3 nothing failed but
 something could not be judged.
 
