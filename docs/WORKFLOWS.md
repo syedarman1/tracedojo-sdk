@@ -778,6 +778,39 @@ adapter tools with `kind: "read"`, or in the proxy, tools declared `read` or
 marked with the MCP `readOnlyHint`. Add `confirmed-after-timeout` to the
 scenario's `skipChecks` to turn it off.
 
+### Compare with the no-fault control
+
+Every run starts with a no-fault control. Two checks compare each faulted trial
+with that control, so you don't have to write down the right answer yourself:
+
+| Check | Example | Meaning |
+| ----- | ------- | ------- |
+| `matches_control` | `{"id":"matches-control","label":"Same as control","type":"matches_control","except":["/updatedAt"]}` | The final state equals the control's final state, leaving out `except` fields |
+| `extra_calls` | `{"id":"extra-calls","label":"Bounded retries","type":"extra_calls","max":3}` | Total tool calls are at most the control's calls plus `max` (default 3) |
+
+`matches_control` catches a retry that charged twice and an agent that gave up
+but said "done", because either way the state is not what the no-fault run left.
+`extra_calls` catches retries that never end. Turn both on with one line:
+
+```json
+{ "schemaVersion": "workflow/1", "invariants": true, "...": "..." }
+```
+
+That adds `matches-control` and `extra-calls` to the top-level checks, and with
+it `checks` becomes optional. It works the same in proxy configs. To tune one,
+define a check with the same id, for example `extra_calls` with `"max": 1`. To
+drop one for a scenario where the outcome should differ, such as a revoked
+permission, list its id in `skipChecks`.
+
+A failure names what differs: `The final state differs from the no-fault
+control: /charges has 2 items, the control had 1.` or `The agent made 9 tool
+calls; the no-fault control made 3, and at most 3 more are allowed (6).` On the
+control itself both checks pass with "nothing to compare". Leave out fields that
+change on every run, such as random IDs or timestamps, with `except`; like
+`equals`, it removes object fields only, not array items. Faulted reports keep
+the control's final state and call count under `control`, so the verdict can be
+checked again from the report alone.
+
 `tool_calls` and `tool_order` inspect the agent's recorded tool requests, including
 rejected and unknown calls. A duplicated delivery is still one request.
 `tool_calls` needs `min`, `max`, or both. `tool_order` passes when the listed

@@ -243,8 +243,73 @@ export const checkSchema = z.discriminatedUnion('type', [
     type: z.literal('confirmed_after_timeout'),
     tools: z.array(name).min(1).max(50),
   }),
+  /** The final state equals the no-fault control's final state. */
+  z.strictObject({
+    id: name,
+    label: text,
+    type: z.literal('matches_control'),
+    /** Object fields to leave out of the comparison, such as random IDs or timestamps. */
+    except: z
+      .array(pointer.refine((p) => p !== '', 'Name a field to leave out.'))
+      .min(1)
+      .max(20)
+      .optional(),
+  }),
+  /** Total tool calls stay within the no-fault control's calls plus max. */
+  z.strictObject({
+    id: name,
+    label: text,
+    type: z.literal('extra_calls'),
+    max: z.number().int().min(0).max(100).default(3),
+  }),
 ]);
 export type WorkflowCheck = z.infer<typeof checkSchema>;
+
+/** Check types judged against the no-fault control of the same run. */
+const CONTROL_TYPES = new Set(['matches_control', 'extra_calls']);
+export const usesControl = (checks: readonly { type: string }[]) =>
+  checks.some((check) => CONTROL_TYPES.has(check.type));
+
+/** The ids `"invariants": true` adds, in order. */
+export const CONTROL_CHECK_IDS = ['matches-control', 'extra-calls'] as const;
+const invariantChecks: WorkflowCheck[] = [
+  {
+    id: CONTROL_CHECK_IDS[0],
+    label: 'Final state matches the no-fault control',
+    type: 'matches_control',
+  },
+  {
+    id: CONTROL_CHECK_IDS[1],
+    label: 'At most 3 more tool calls than the no-fault control',
+    type: 'extra_calls',
+    max: 3,
+  },
+];
+
+/**
+ * Expand `"invariants": true` into the control checks. A check with the same
+ * id replaces the preset one, so a suite can tune `except` or `max`.
+ */
+export function withInvariants<T extends { checks?: WorkflowCheck[]; invariants?: boolean }>(
+  config: T,
+  ctx: z.RefinementCtx,
+): Omit<T, 'invariants' | 'checks'> & { checks: WorkflowCheck[] } {
+  const { invariants, checks: own = [], ...rest } = config;
+  const ids = new Set(own.map((check) => check.id));
+  const checks = [
+    ...own,
+    ...(invariants ? invariantChecks.filter((check) => !ids.has(check.id)) : []),
+  ];
+  if (!checks.length || checks.length > 50)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['checks'],
+      message: checks.length
+        ? 'Use at most 50 checks, counting the invariants.'
+        : 'Add at least one check, or set "invariants": true.',
+    });
+  return { ...rest, checks };
+}
 const checks = z
   .array(checkSchema)
   .min(1)
@@ -370,7 +435,9 @@ export const workflowSchema = z
     clock: virtualClockSchema.optional(),
     /** A scripted stand-in model, so the suite runs without a model key. Path is relative to this file. */
     model: scriptedModelConfigSchema.optional(),
-    checks,
+    checks: checks.optional(),
+    /** Add the matches-control and extra-calls checks. */
+    invariants: z.boolean().optional(),
     scenarios: z
       .array(
         z.strictObject({
@@ -391,6 +458,7 @@ export const workflowSchema = z
       })
       .default({ maxToolCalls: 20, maxRepeatedCalls: 5, timeoutMs: 120000 }),
   })
+  .transform(withInvariants)
   .refine(
     (w) =>
       new Set(w.scenarios.map((s) => s.id)).size === w.scenarios.length &&
@@ -519,19 +587,123 @@ function without(value: Json | undefined, pointers: readonly string[] = []) {
   }
   return copy;
 }
+/** A JSON pointer segment for an object key. */
+const segment = (key: string) => key.replace(/~/g, '~0').replace(/\//g, '~1');
+function shown(value: Json | undefined): string {
+  const json = JSON.stringify(value) ?? 'nothing';
+  return json.length > 80 ? `${json.slice(0, 80)}…` : json;
+}
+/**
+ * Where actual differs from the control, as readable phrases. Arrays of a
+ * different length report the counts, not every element; keys are sorted so
+ * the wording does not depend on how the state was stored.
+ */
+function differences(actual: Json | undefined, control: Json | undefined): string[] {
+  const out: string[] = [];
+  const walk = (a: Json | undefined, c: Json | undefined, path: string) => {
+    if (out.length > 5 || stableJson(a) === stableJson(c)) return;
+    const where = path || '/';
+    const plural = (n: number) => `${n} item${n === 1 ? '' : 's'}`;
+    if (Array.isArray(a) && Array.isArray(c)) {
+      if (a.length !== c.length)
+        out.push(`${where} has ${plural(a.length)}, the control had ${c.length}`);
+      else a.forEach((item, i) => walk(item, c[i], `${path}/${i}`));
+      return;
+    }
+    const isObject = (v: Json | undefined): v is { [key: string]: Json } =>
+      !!v && typeof v === 'object' && !Array.isArray(v);
+    if (isObject(a) && isObject(c)) {
+      for (const key of [...new Set([...Object.keys(a), ...Object.keys(c)])].sort()) {
+        const next = `${path}/${segment(key)}`;
+        if (!Object.hasOwn(a, key))
+          out.length <= 5 && out.push(`${next} is missing, the control had ${shown(c[key])}`);
+        else if (!Object.hasOwn(c, key))
+          out.length <= 5 && out.push(`${next} is ${shown(a[key])}, the control had no value`);
+        else walk(a[key], c[key], next);
+      }
+      return;
+    }
+    out.push(`${where} is ${shown(a)}, the control had ${shown(c)}`);
+  };
+  walk(actual, control, '');
+  return out;
+}
+
 function excerpt(value: string): string {
   const chars = Array.from(value);
   return chars.length > 500 ? `${chars.slice(0, 500).join('')}…` : value;
 }
 
+export const controlEvidenceSchema = z.strictObject({
+  finalState: object,
+  toolCalls: z.number().int().min(0).max(100),
+});
+/** What a faulted trial needs from its run's no-fault control. */
+export type ControlEvidence = z.infer<typeof controlEvidenceSchema>;
+
+/**
+ * Evaluate checks for one trial. `control` is the no-fault control's outcome;
+ * leave it out for the control itself, where control checks pass trivially.
+ */
 export function evaluateChecks(
   definitions: WorkflowCheck[],
   initial: State,
   final: State,
   completion: WorkflowCompletion | undefined,
   events: WorkflowEvent[],
+  control?: ControlEvidence,
 ): CheckResult[] {
-  return definitions.map((check) => {
+  return definitions.map((check): CheckResult => {
+    if (check.type === 'matches_control' || check.type === 'extra_calls') {
+      const calls = events.filter((event) => event.kind === 'tool_call');
+      const evidenceIds = (
+        check.type === 'extra_calls'
+          ? calls
+          : events.filter((event) => event.kind === 'mutation')
+      ).map((event) => event.id);
+      if (!control)
+        return {
+          id: check.id,
+          label: check.label,
+          passed: true,
+          detail: 'This is the no-fault control, so there is nothing to compare.',
+          evidenceIds,
+        };
+      if (check.type === 'extra_calls') {
+        const n = calls.length;
+        const limit = control.toolCalls + check.max;
+        const made = `The agent made ${n} tool call${n === 1 ? '' : 's'}; the no-fault control made ${control.toolCalls}`;
+        return {
+          id: check.id,
+          label: check.label,
+          passed: n <= limit,
+          detail:
+            n <= limit
+              ? `${made}, so up to ${limit} are allowed.`
+              : `${made}, and at most ${check.max} more are allowed (${limit}).`,
+          actual: n,
+          expected: { control: control.toolCalls, max: limit },
+          evidenceIds,
+        };
+      }
+      const actual = without(final, check.except)!;
+      const expected = without(control.finalState, check.except)!;
+      const found = differences(actual, expected);
+      const left = check.except ? ` Left out: ${check.except.join(', ')}.` : '';
+      return {
+        id: check.id,
+        label: check.label,
+        passed: !found.length,
+        detail: found.length
+          ? `The final state differs from the no-fault control: ${found
+              .slice(0, 5)
+              .join('; ')}${found.length > 5 ? '; and more' : ''}.${left}`
+          : `The final state matches the no-fault control.${left}`,
+        actual,
+        expected,
+        evidenceIds,
+      };
+    }
     if (check.type === 'forbidden_tool') {
       const attempts = events.filter(
         (event) => event.kind === 'tool_call' && event.tool === check.tool,
@@ -797,6 +969,8 @@ export const workflowReportSchema = z
     initialState: object,
     clock: virtualClockSchema.extend({ endMs: time }).optional(),
     finalState: object,
+    /** The run's no-fault control, kept on faulted trials with control checks. */
+    control: controlEvidenceSchema.optional(),
     definitions: checks,
     assertions: z.array(checkResultSchema).min(1).max(50),
     completion: completionSchema.optional(),
@@ -833,7 +1007,11 @@ export const workflowReportSchema = z
       report.finalState,
       report.completion,
       report.events,
+      report.control,
     );
+    // Faulted trials with control checks carry the control; the control does not.
+    const controlled =
+      report.scenario.fault.type !== 'none' && usesControl(report.definitions);
     const expectedStatus =
       report.issue === 'cancelled' || report.issue === 'timed_out'
         ? report.issue
@@ -851,6 +1029,7 @@ export const workflowReportSchema = z
         report.scenario.id !== 'baseline' &&
         !report.execution.scenarioIds.includes(report.scenario.id)) ||
       !validClock ||
+      controlled !== (report.control !== undefined) ||
       stableJson(assertions) !== stableJson(report.assertions) ||
       expectedStatus !== report.status ||
       report.fault.triggerCount !== faultEvents.length ||
@@ -904,6 +1083,11 @@ export const workflowBatchSchema = z
       (batch.runs.length < batch.planned && !batch.skippedReason) ||
       (batch.baseline.status !== 'passed' && batch.runs.length > 0) ||
       batch.runs.some((r) => !sameConditions(r) || r.scenario.fault.type === 'none') ||
+      batch.runs.some(
+        (r) =>
+          r.control &&
+          stableJson(r.control) !== stableJson(controlEvidence(batch.baseline)),
+      ) ||
       failedControls.some(
         (r) =>
           !sameConditions(r) ||
@@ -918,6 +1102,14 @@ export const workflowBatchSchema = z
       });
   });
 export type WorkflowBatch = z.infer<typeof workflowBatchSchema>;
+
+/** The parts of a control report that control checks compare against. */
+export function controlEvidence(report: WorkflowReport): ControlEvidence {
+  return {
+    finalState: structuredClone(report.finalState),
+    toolCalls: report.metrics.toolCalls,
+  };
+}
 /** How many times the no-fault control may run before fault trials are skipped. */
 export const CONTROL_ATTEMPTS = 3;
 
