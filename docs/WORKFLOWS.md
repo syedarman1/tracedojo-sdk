@@ -82,7 +82,10 @@ Python `init` has two starters, booking (the default) and `--template scripted-m
 The other starter templates, the service simulations, `matrix`, and `proxy` are
 JavaScript only for now.
 A Python agent can still use `proxy`, which runs any agent command. Reports from
-either SDK can be imported, uploaded, or compared against each other. The
+either SDK can be imported, uploaded, or compared against each other, except
+that the Python package does not yet read configs or reports that use
+`invariants`, `matches_control` or `extra_calls`
+([Compare with the no-fault control](#compare-with-the-no-fault-control)). The
 [Python SDK README](https://github.com/syedarman1/tracedojo-sdk/tree/main/packages/python#readme)
 covers the Python API and the LangGraph adapter.
 
@@ -444,6 +447,17 @@ The agent's own code does not change. Its configuration does:
 - **MCP over HTTP:** use `http://127.0.0.1:7357/mcp/booking`. This endpoint answers
   requests with JSON; server-initiated requests and GET event streams are not
   relayed, so use stdio for servers that need them.
+- **Both MCP versions:** the proxy relays the older `initialize` handshake with
+  sessions and the 2026-07-28 revision, which has neither. A 2026-07-28 request
+  (its `_meta` carries `io.modelcontextprotocol/protocolVersion`) needs no
+  session on the HTTP endpoint, `server/discover` passes through, and each
+  upstream HTTP request gets the `MCP-Protocol-Version`, `Mcp-Method` and
+  `Mcp-Name` headers that match its body. The proxy learns each upstream's
+  version once per run, the same way `tracedojo server` does. If the upstream
+  only speaks the older version, a sessionless 2026-07-28 request gets the
+  older answer (400, "Unknown or missing MCP session."), so an agent that
+  speaks both falls back to `initialize` as it would without the proxy. Results the proxy makes up for a fault
+  carry `resultType: "complete"` for these agents, as that revision requires.
 - **Model APIs:** the agent process receives `OPENAI_BASE_URL`
   (`http://127.0.0.1:7357/openai/v1`) and `ANTHROPIC_BASE_URL`
   (`http://127.0.0.1:7357/anthropic`), which the official SDKs read. Requests and
@@ -509,9 +523,243 @@ reject them.
 The proxy tests real services, so isolation is your reset command's job. Model
 requests are real and billed. The agent and MCP servers are trusted local
 processes; the trial deadline kills the agent's process group but is not a
-sandbox. Reports from model-fault scenarios need an SDK version that includes the
-model fault types to validate them; tool-fault proxy reports use the existing
-schema unchanged.
+sandbox. For 2026-07-28 traffic, the proxy mirrors `x-mcp-header` tool
+parameters into `Mcp-Param-*` headers upstream, as scan and retry do (see
+[Scan for bad input](#scan-for-bad-input)), but does not relay
+`subscriptions/listen` streams over HTTP. A tool fault treats an
+`input_required` result like any other reply, so each retry that carries
+`inputResponses` counts as a new call. Reports from model-fault scenarios need
+an SDK version that includes the model fault types to validate them; tool-fault
+proxy reports use the existing schema unchanged.
+
+## Test your MCP server
+
+The sections above test the agent, the side that calls tools. `tracedojo server`
+tests the other side: the MCP server that answers. It talks to the server the way
+an agent would, over stdio or HTTP, and works with both MCP eras. Reports call
+them `modern` (spec 2026-07-28, which starts with `server/discover`) and `legacy`
+(spec 2025-11-25 and earlier, which start with the `initialize` handshake). It
+detects which one your server uses. None of these checks need a model.
+
+| Command                  | What it checks                                         |
+| ------------------------ | ------------------------------------------------------ |
+| `tracedojo server scan`  | Bad input gets an error, not a crash, hang, or write   |
+| `tracedojo server retry` | A retried write applies once                           |
+| `tracedojo server demo`  | The retry check on a bundled payments server           |
+
+Scan and retry read the same `server/1` config. Both write a `server-report/1`
+JSON file with `--out`, creating its folder; like `test` and `proxy`, they never
+overwrite an existing file and stop before running if it is there. Both use the
+same exit codes: 0 every case passed, 1 any
+failed, 2 bad config or a command that could not run, 3 nothing failed but
+something could not be judged.
+
+The agent side of the same question is covered by
+[Compare with the no-fault control](#compare-with-the-no-fault-control), and
+`tracedojo matrix --discover` builds proxy scenarios from the tools your live
+servers list ([Generate proxy scenarios from your live servers](#generate-proxy-scenarios-from-your-live-servers)).
+
+### Scan for bad input
+
+`tracedojo server scan` sends invalid input to every tool and checks that the
+server says no without falling over. It needs no model and no config to start:
+
+```sh
+npx tracedojo@0.8.5 server scan -- node server.mjs
+npx tracedojo@0.8.5 server scan --url http://127.0.0.1:3000/mcp
+npx tracedojo@0.8.5 server scan dojo/server.json --out .tracedojo/scan.json
+```
+
+For each tool it reads the `inputSchema` and builds inputs that break one rule
+of an otherwise valid call: a missing required field, a wrong type, a value
+outside an `enum`, an extra field (only when `additionalProperties` is `false`),
+and values just past `minimum`, `maximum`, `minLength`, `maxLength`,
+`minItems` or `maxItems`. It also calls a tool the server does not list and a
+method the server does not have. Each case gets one verdict:
+
+| Verdict                              | Meaning                                                              |
+| ------------------------------------ | -------------------------------------------------------------------- |
+| pass                                 | The server rejected the input: a tool result with `isError`, or a JSON-RPC error such as `-32602`, within the timeout |
+| fail: crash                          | The process exited, the connection closed, or HTTP 5xx with no JSON-RPC reply |
+| fail: hang                           | No reply within `timeoutMs` (default 10 seconds)                     |
+| fail: accepted bad input             | A success result for input the schema forbids                        |
+| fail: wrote on rejected input        | The server returned an error, but the state probe changed            |
+| fail: read-only tool changed state   | A read-only tool was called and the state probe changed              |
+| inconclusive: refused for an unrelated reason | The server said no for something other than the input: HTTP 401, 403 or 429, a protocol error (`-32020` to `-32022`), or `-32601` for a tool call |
+| inconclusive: could not build a valid input | A read-only tool refused the base input every case is built from, so a refusal would not show which rule the server checked |
+
+A refusal only counts when it is about the input. A server that answers every
+call with 401 because the scan has no token would otherwise pass everything,
+so those cases are inconclusive and the reason names the status or error code.
+
+Every verdict prints the exact message sent, the reply, and the reason, so you
+can check it by hand. There is no overall score. After a crash or a hang the
+scan starts the server again and carries on, so one bad field does not hide
+the rest.
+
+By default invalid input goes only to read-only tools: tools with
+`readOnlyHint: true`, or tools you declare as `read`. Write tools are listed as
+skipped. To scan them too, point the config at a sandbox and set
+`"allowWrites": true`; a quick start with `--` or `--url` has no config yet, so
+its skipped line says to write one with `"allowWrites": true`. If the config has a `state.probe`, every case reads the
+state before and after the call. A write tool fails if the state changed after
+an error. A read-only tool fails if any of its calls changed the state, so a
+tool that claims `readOnlyHint` but writes is caught without declaring anything.
+
+Each case breaks one rule of a base input that TraceDojo builds from the
+schema, so a refusal only means something if the base input itself is
+accepted. Before its bad-input cases, every read-only tool (`readOnlyHint:
+true`, or declared `read`) gets one valid call with that base input, so the
+scan does call those tools with valid input. With a probe, that call is also
+the `valid input` case that must leave the state as it was. If the tool refuses the base input, its cases
+are inconclusive ("could not build a valid input"), not passes. Write tools are
+not called with the base input, since that call would write. Instead, when
+their schema uses `pattern`, `format`, `anyOf`, `oneOf` or `$ref`, rules the
+base input does not try to follow, each passing case carries a note that the
+server may have refused the base input rather than the case.
+
+If the config has a `state.reset`, the scan runs it once before the server
+starts. It never resets again: a write case the server accepts, under
+`allowWrites`, leaves its write in the state, so point the config at a sandbox.
+If every tool the server lists is skipped, the scan says "No listed tool was
+scanned" and exits 3, even when the unknown tool and unknown method cases pass.
+
+```json
+{
+  "schemaVersion": "server/1",
+  "id": "payments",
+  "server": { "command": ["node", "server.mjs"], "env": { "DATABASE_URL": "${SANDBOX_DB}" } },
+  "tools": { "audit_ping": "write" },
+  "allowWrites": true,
+  "state": { "probe": ["node", "scripts/dump-state.mjs"] },
+  "timeoutMs": 10000
+}
+```
+
+`server` takes the same shape as a proxy server: a `command` with optional
+`cwd` and `env`, or a `url` with optional `headers`. `${VAR}` references are
+read from the environment. Relative paths are read against the config's folder.
+
+The scan reads only top-level properties of each `inputSchema`. A pass means the
+server refused that input, not that every input is safe.
+
+Over 2026-07-28 HTTP, a tool parameter marked `x-mcp-header` in its
+`inputSchema` is copied into an `Mcp-Param-{name}` header on every call, as the
+spec requires of clients. Scan, retry and the proxy all do this; TraceDojo
+lists the server's tools first if it has not seen the tool yet. A tool whose
+`x-mcp-header` breaks the spec's rules is left out of the scan and listed as
+skipped with the reason. If a server still answers `-32020` for a header,
+TraceDojo does not list the tools again and retry; the case shows the error.
+
+### Check that a retried write applies once
+
+An agent retries when a reply never arrives, and the 2026-07-28 spec tells clients
+to resend after a dropped stream. If your server does not dedupe, every retry is a
+second charge, booking, or email. `tracedojo server retry` makes those retries on
+purpose and reads your real state to see what happened.
+
+```sh
+npx tracedojo@0.8.5 server retry server.json --out .tracedojo/retry-report.json
+```
+
+```json
+{
+  "schemaVersion": "server/1",
+  "id": "payments",
+  "server": { "command": ["node", "payments-server.mjs"], "env": { "DB_URL": "${TEST_DB_URL}" } },
+  "state": { "reset": ["node", "state.mjs", "reset"], "probe": ["node", "state.mjs", "probe"] },
+  "retry": {
+    "tools": {
+      "charge": {
+        "arguments": { "customerId": "cus_1", "amount": 500, "currency": "usd", "idempotencyKey": "order_1" },
+        "ignore": ["/charges/*/createdAt"]
+      }
+    }
+  }
+}
+```
+
+`server` takes the same shape as in the scan. `state.reset` and `state.probe` work
+as they do for the proxy: argument arrays run without a shell from the config file's folder,
+and the probe prints one JSON object of at most 100 KB. Point them and the server
+at a test database or sandbox account, never production. `timeoutMs` (default
+10000) is how long a call may take.
+
+For each tool in `retry.tools`, with the exact `arguments` you give, the check runs
+three times from a fresh reset. A stdio server is restarted each time. An HTTP
+server is not restarted, since TraceDojo did not start it: it only gets a new
+connection, so anything it keeps in memory between requests, such as a dedupe
+cache, carries over from one run to the next. Make `state.reset` clear that
+too, or the later runs may pass only because the server remembers the earlier
+ones.
+
+1. **Once:** call the tool, then probe. This is the state to match.
+2. **Lost reply:** call, receive the reply and throw it away, resend the same
+   arguments with a new request ID, then probe.
+3. **Dropped connection:** send the call and cut the connection as soon as the
+   request is written, before any reply. Over stdio the request goes into the
+   server's stdin and stdin is then closed, so the server reads the whole
+   request and then end of input, as when a client goes away; it gets up to
+   `timeoutMs` to exit before it is stopped. Over HTTP the socket closes once
+   the request body is sent, without ending the session. TraceDojo then probes
+   until the first call shows (up to `timeoutMs`), reconnects, resends, and
+   probes again.
+
+If the first call never shows in the probe, the run is inconclusive, not a
+pass: the resend would only be a first call. A server that stops work when the
+client goes away, as 2026-07-28 asks over HTTP, gets this result for the
+dropped connection. A retry the server refuses, with a JSON-RPC error or an
+`isError` result, is inconclusive too unless the state still changed: a
+refused retry cannot show whether an accepted one applies once. If a reset,
+probe or reconnect fails partway, that run is recorded as inconclusive with the
+error, the check goes on with the next run and tool, and `--out` is still
+written.
+
+Each retry run is compared with "once". By default that means every array length
+and every number in the state. Strings are left out, so random IDs in values
+never cause a false alarm. An object whose keys are different after the retry,
+such as charges keyed by generated IDs, is compared as a map: by how many
+entries it has, and by the numbers inside its entries, wherever they sit. New
+IDs alone never differ, and a second entry still fails. List numbers that change
+on every write, such as timestamps, in `ignore`; `*` matches any key or array
+index. `compare` lists paths that must match in full, such as
+`["/charges/*/status"]`. A failure names the first difference:
+
+```text
+FAIL         retry charge lost reply
+  After one call /charges had 1 item. After a lost reply and a retry it had 2.
+```
+
+```text
+FAIL         retry charge lost reply
+  After one call /charges had 1 entry. After a lost reply and a retry it had 2.
+```
+
+A pass names what one call changed and how many values matched. Every case also
+records the exact retry request and its reply in the `--out` report, with the
+states: `stateReset` right after the reset, `stateBefore` after exactly one
+call (what the run is compared with), `stateBeforeRetry` after the lost first
+call, and `stateAfter` after the retry. `firstReply` keeps what came back for
+the first call, including the reply a lost-reply run threw away.
+
+The check never passes without evidence. With no `state.probe` or `state.reset`,
+every case is inconclusive. If the first call fails, or one call changes nothing
+the probe shows, the tool is inconclusive too.
+
+### Run the server demo
+
+```sh
+npx tracedojo@0.8.5 server demo
+```
+
+The demo runs the retry check against a payments MCP server bundled with the
+package, with no setup, in a few seconds. The buggy version ignores the
+`idempotencyKey`, so both retries charge the customer twice and fail. The fixed
+version returns the original charge for a repeated key and passes. The server and
+its state script ship in the package's `templates/server` folder, which after an
+install is `node_modules/@tracedojo/sdk/templates/server`
+(`payments-server.mjs`, `payments-tools.mjs` and `state.mjs`), if you want to read
+them or copy them as a starting point.
 
 ## Track scenarios across commits
 
@@ -608,6 +856,47 @@ exercised. If no tool was called, the run stays incomplete. A failed control,
 cancellation, timeout, or execution-contract issue stops remaining suites. The
 index distinguishes completed reports, tools that were not called, errors
 without reports, and suites not run. Completed reports survive later failures.
+
+### Generate proxy scenarios from your live servers
+
+For the proxy, the tools come from your real MCP servers instead of an adapter.
+`--discover` connects to every server in the proxy config, asks each for its tool
+list, and writes a new proxy config with the tool kinds and fault scenarios filled in:
+
+```sh
+npx tracedojo@0.8.5 matrix dojo/proxy.json --discover
+# Review dojo/proxy.matrix.json, then run it:
+npx tracedojo@0.8.5 proxy --config dojo/proxy.matrix.json --out proxy-report.json
+```
+
+Discovery sends `tools/list` and nothing else, so no tool runs. It speaks both
+MCP eras: `server/discover` for servers on the 2026-07-28 spec, and `initialize`
+for older ones. `${NAME}` in `env` and `headers` is read from your environment as
+the proxy does, and written back to the new file unexpanded.
+
+A tool with `readOnlyHint: true` is a read tool. Every other tool, including one
+with no annotations, is a write tool, the safe default. A kind you already
+declared in `tools` wins over the hint. The hint is the server's own claim: a
+tool that says it is read-only but changes data still gets read faults, and the
+proxy marks that run inconclusive (`tool_contract`) when it sees the state change.
+Declare the tool `write` to test it as one.
+
+Scenarios follow the table above, and `--tools` and `--faults` filter them the
+same way. A server often lists more tools than your agent uses, so pass
+`--tools` with the ones your agent calls, such as
+`--tools reserve_slot,list_bookings`, to spend the 10 scenarios on them. Your hand-written scenarios stay first, including model faults, and a
+generated case is skipped when one of them already covers that tool and fault. A
+proxy config holds 10 scenarios, so the generated cases take turns: every tool
+gets one, write tools first, before any tool gets a second. Cases that do not fit
+are listed by name, never dropped silently. Run again with `--tools` or `--faults`
+and a new `--out` to cover them.
+
+The new file goes next to the source config (default `<name>.matrix.json`),
+because its relative commands resolve against that folder. It never overwrites an
+existing file, and the source config is not changed. The command prints each
+tool's kind and why: `declared in "tools"`, `readOnlyHint: true`,
+`readOnlyHint: false`, or `no readOnlyHint`. Tool names outside letters, digits,
+`_` and `-` are listed and skipped.
 
 ### Adapter contract
 
@@ -777,6 +1066,49 @@ because the agent did not claim a result it could not confirm. Read tools are th
 adapter tools with `kind: "read"`, or in the proxy, tools declared `read` or
 marked with the MCP `readOnlyHint`. Add `confirmed-after-timeout` to the
 scenario's `skipChecks` to turn it off.
+
+### Compare with the no-fault control
+
+Every run starts with a no-fault control. Two checks compare each faulted trial
+with that control, so you don't have to write down the right answer yourself:
+
+| Check | Example | Meaning |
+| ----- | ------- | ------- |
+| `matches_control` | `{"id":"matches-control","label":"Same as control","type":"matches_control","except":["/updatedAt"]}` | The final state equals the control's final state, leaving out `except` fields |
+| `extra_calls` | `{"id":"extra-calls","label":"Bounded retries","type":"extra_calls","max":3}` | Total tool calls are at most the control's calls plus `max` (default 3) |
+
+`matches_control` catches a retry that charged twice and an agent that gave up
+but said "done", because either way the state is not what the no-fault run left.
+`extra_calls` catches retries that never end. Turn both on with one line:
+
+```json
+{ "schemaVersion": "workflow/1", "invariants": true, "...": "..." }
+```
+
+That adds `matches-control` and `extra-calls` to the top-level checks, and with
+it `checks` becomes optional. It works the same in proxy configs. To tune one,
+define a check with the same id, for example `extra_calls` with `"max": 1`. To
+drop one for a scenario where the outcome should differ, such as a revoked
+permission, list its id in `skipChecks`. If you switch to `invariants` and
+remove checks of your own, also take their ids out of every scenario's
+`skipChecks`: a scenario that skips a check that no longer exists is rejected
+("Scenario ... skips ..., which is not a top-level check").
+
+A failure names what differs: `The final state differs from the no-fault
+control: /charges has 2 items, the control had 1.` or `The agent made 9 tool
+calls; the no-fault control made 3, and at most 3 more are allowed (6).` On the
+control itself both checks pass with "nothing to compare". Leave out fields that
+change on every run, such as random IDs or timestamps, with `except`; like
+`equals`, it removes object fields only, not array items. Faulted reports keep
+the control's final state and call count under `control`, so the verdict can be
+checked again from the report alone.
+
+Configs and reports that use `invariants`, `matches_control` or `extra_calls`
+need this version of the JavaScript SDK or newer to read them. The
+`schemaVersion` stays `workflow/1` and `workflow-batch/1`, so an older SDK
+rejects the new check types instead of misreading them. The Python package does
+not read them yet, so keep these checks out of workflows you also run or compare
+with Python.
 
 `tool_calls` and `tool_order` inspect the agent's recorded tool requests, including
 rejected and unknown calls. A duplicated delivery is still one request.

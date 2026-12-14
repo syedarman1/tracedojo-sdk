@@ -33,6 +33,7 @@ import { faultPackIds } from "./fault-packs.js";
 import { createTraceStarter } from "./langsmith-starter.js";
 import { writeFaultMatrix, testFaultMatrix } from "./matrix-cli.js";
 import type { MatrixOptions } from "./matrix.js";
+import { runMatrixDiscover } from "./matrix-discover.js";
 import { serveMcp } from "./mcp/server.js";
 import { sdkVersion } from "./version.js";
 import {
@@ -43,8 +44,11 @@ import {
   withScriptedModel,
 } from "./model/server.js";
 import { explainFailures } from "./mcp/explain.js";
-import { failureLine } from "./failure-line.js";
+import { failureLine as lineFor } from "./failure-line.js";
+import { describeIssues } from "./issues.js";
+import { ZodError } from "zod";
 import { connectStdio, DEFAULT_PROXY_PORT, runProxy } from "./proxy/run.js";
+import { runServerCli } from "./server/cli.js";
 import {
   compareWorkflowBatches,
   comparisonExitCode,
@@ -66,10 +70,12 @@ const help = `TraceDojo — test your agent against controlled tool failures
   tracedojo test
   tracedojo matrix --out dojo/matrix.json
   tracedojo matrix --tools reserve_slot --faults timeout_after,duplicate_delivery --out dojo/matrix.json
+  tracedojo matrix dojo/proxy.json --discover          # tools and faults from the live MCP servers
   tracedojo test-matrix dojo/matrix.json --adapter dojo/adapter.mjs --out matrix-reports
   tracedojo test --config dojo/workflow.json --adapter dojo/adapter.mjs --out dojo-report.json
   tracedojo proxy --config dojo/proxy.json --out proxy-report.json
   tracedojo proxy connect booking
+  tracedojo server <scan|retry|demo>                  # check the MCP server side
   tracedojo compare --base main-report.json --candidate pr-report.json --out comparison.json --summary comparison.md
   tracedojo import trace.json --out imported-dojo       # LangSmith, OpenTelemetry, or JSON
   tracedojo replay trace.json --out replay-report.json  # import and run in one step
@@ -102,6 +108,10 @@ matrix reads declared tool kinds and generates editable suites without running a
   --config  Task, starting state, checks, and optional existing scenarios
   --tools   Optional comma-separated tool names (default: every declared tool)
   --faults  Optional comma-separated fault types; stale_read is opt-in
+matrix proxy.json --discover lists tools from the config's real MCP servers
+(tools/list only), takes kinds from readOnlyHint (no hint means write), and
+writes a NEW proxy config next to it (default proxy.matrix.json) with up to 10
+scenarios. --tools and --faults filter; cases that do not fit are listed.
 test-matrix saves a normal report per suite plus index.json in a NEW directory.
 Review generated scenarios and expected outcomes before running paid model adapters.
 
@@ -173,6 +183,10 @@ function traceFormat(value: string | undefined): TraceFormat {
 }
 
 async function main() {
+  if (process.argv[2] === "server") {
+    process.exitCode = await runServerCli(process.argv.slice(3));
+    return;
+  }
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
@@ -196,6 +210,7 @@ async function main() {
       "fault-pack": { type: "boolean" },
       tools: { type: "string" },
       faults: { type: "string" },
+      discover: { type: "boolean" },
       commit: { type: "string" },
       port: { type: "string" },
       scenarios: { type: "string" },
@@ -218,6 +233,10 @@ async function main() {
   }
   if (!command || values.help) {
     console.log(help);
+    return;
+  }
+  if (command === "matrix" && values.discover) {
+    await runMatrixDiscover(positionals, values);
     return;
   }
   if (command === "matrix" || command === "test-matrix") {
@@ -584,7 +603,7 @@ async function main() {
     return;
   }
   let workflow: Workflow | undefined;
-  let proxyConfig: unknown;
+  let proxyConfig: ReturnType<typeof parseProxyConfig> | undefined;
   const trials = Number(values.trials ?? 1);
   if (command === "proxy") {
     if (values.commit !== undefined) commitShaSchema.parse(values.commit);
@@ -663,7 +682,7 @@ async function main() {
       await output.writeFile(JSON.stringify(batch, null, 2) + "\n");
       saved = true;
       if (summaryOutput) await summaryOutput.writeFile(workflowSummary(batch));
-      printBatch(batch, destination);
+      printBatch(batch, destination, detailChecks(proxyConfig!.checks));
       process.exitCode = workflowExitCode(batch);
       return;
     }
@@ -700,7 +719,7 @@ async function main() {
     await output.writeFile(JSON.stringify(batch, null, 2) + "\n");
     saved = true;
     if (summaryOutput) await summaryOutput.writeFile(workflowSummary(batch));
-    printBatch(batch, destination);
+    printBatch(batch, destination, detailChecks(workflow!.checks));
     process.exitCode = workflowExitCode(batch);
   } finally {
     process.removeListener("SIGINT", cancel);
@@ -713,14 +732,19 @@ async function main() {
 }
 
 main().catch((error: unknown) => {
-  // Schema validation errors can contain customer inputs; never print them.
+  // Schema validation errors can contain customer inputs; print only where
+  // the input is wrong and the rule it broke, never the values.
   const exists = (error as { code?: string; path?: string } | null)?.code;
+  const generic =
+    "Invalid input or output. Check the file paths, JSON, and workflow contract.";
   const safe =
     exists === "EEXIST"
       ? existingOutput((error as { path?: string }).path)
-      : error instanceof Error && error.constructor === Error
-        ? error.message
-        : "Invalid input or output. Check the file paths, JSON, and workflow contract.";
+      : error instanceof ZodError
+        ? [generic, ...describeIssues(error).map((line) => `  ${line}`)].join("\n")
+        : error instanceof Error && error.constructor === Error
+          ? error.message
+          : generic;
   console.error(safe);
   process.exitCode = 2;
 });
@@ -731,8 +755,23 @@ function existingOutput(path: string | undefined) {
   return `${name} already exists, and TraceDojo never overwrites a saved report. Pass a new --out path, or delete the old file and run again.`;
 }
 
+/** Ids of checks whose failure prints its detail sentence, not expected and observed JSON. */
+function detailChecks(checks: readonly { id: string; type: string }[]): Set<string> {
+  return new Set(
+    checks
+      .filter((check) => check.type === "matches_control" || check.type === "extra_calls")
+      .map((check) => check.id),
+  );
+}
+
 /** Prints each trial with the checks that failed, starting with the control. */
-function printBatch(batch: WorkflowBatch, destination: string) {
+function printBatch(
+  batch: WorkflowBatch,
+  destination: string,
+  detailIds: Set<string> = new Set(),
+) {
+  const failureLine = (check: WorkflowReport["assertions"][number]) =>
+    lineFor(check, { preferDetail: detailIds.has(check.id) });
   if (usedScriptedModel(batch)) console.log(SCRIPTED_MODEL_LABEL);
   for (const [i, run] of (batch.failedControls ?? []).entries()) {
     console.log(`Control attempt ${i + 1}: ${run.status}`);
@@ -852,7 +891,7 @@ async function replay(
     await output.writeFile(JSON.stringify(batch, null, 2) + "\n");
     saved = true;
     if (summaryOutput) await summaryOutput.writeFile(workflowSummary(batch));
-    printBatch(batch, destination);
+    printBatch(batch, destination, detailChecks(workflow.checks));
     if (batch.baseline.status !== "passed")
       console.log(
         "Playback stops at a recorded error, a missing output, or calls with the same inputs and different results. Rerun with --dojo DIR and implement those tools in its adapter.mjs.",

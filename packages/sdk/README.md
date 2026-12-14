@@ -77,6 +77,11 @@ inconclusive, not as passes.
 }
 ```
 
+Or skip writing the answer down: `"invariants": true` checks that each faulted
+trial ends with the same state as the no-fault control (`matches_control`) and
+makes at most 3 more tool calls than it did (`extra_calls`). A failure names what
+differs, such as `/charges has 2 items, the control had 1`.
+
 Then:
 
 ```sh
@@ -91,7 +96,10 @@ Postgres, Salesforce, Sentry, Shopify, Twilio, Zendesk and Datadog), 10 generic 
 such as refunds and inventory, and 3 fault drills. Stripe, Google Calendar,
 Twilio and Postgres have fault packs of their own real errors:
 `npx tracedojo init --template postgres --fault-pack`. Or generate a fault matrix
-from your declared tools: `npx tracedojo matrix`.
+from your declared tools: `npx tracedojo matrix`. Testing a real agent through
+the proxy? `npx tracedojo matrix dojo/proxy.json --discover` reads the tools from
+your live MCP servers and writes their kinds and fault scenarios into a new proxy
+config.
 
 No model key yet? `tracedojo init --template scripted-model` creates an OpenAI-client agent that runs against a scripted stand-in model, without a model key. To script your own agent, see [Run without a model key](https://tracedojo.com/docs#run-without-a-model-key).
 
@@ -121,6 +129,39 @@ the base commit, fails on new regressions, and keeps a single up-to-date PR
 comment. No model credentials required for scripted agents. A standalone
 [GitHub Action](https://github.com/marketplace/actions/tracedojo-agent-test) is
 also available.
+
+## Test your MCP server
+
+The other side of the call: does your MCP server charge twice when an agent
+retries, or fall over on bad input? `tracedojo server` talks to your server over
+stdio or HTTP, with both the 2026-07-28 spec and the older `initialize`
+handshake. No model needed.
+
+```sh
+npx tracedojo@0.8.5 server demo                   # bundled payments server, buggy then fixed
+npx tracedojo@0.8.5 server retry server.json      # your server, your state probe
+npx tracedojo@0.8.5 server scan -- node server.mjs
+```
+
+`server retry` calls a write tool once, then again after a lost reply and after a
+dropped connection, and compares your real state each time:
+
+```text
+FAIL         retry charge lost reply
+  After one call /charges had 1 item. After a lost reply and a retry it had 2.
+```
+
+Without a state probe the result is inconclusive, never a pass.
+
+`server scan` sends invalid input to every read-only tool, plus an unknown tool
+and an unknown method, and prints each input, the reply and the verdict: pass,
+crash, hang, accepted bad input, or, with a state probe, a read-only tool that
+changed state (and, with `"allowWrites": true` in a sandbox, wrote on rejected
+input). A refusal for an unrelated reason, such as HTTP 401, is inconclusive, and
+so is every case of a tool that refuses the valid base input the cases are built
+from. See
+[Test your MCP server](https://tracedojo.com/docs#test-your-mcp-server) for the
+config.
 
 ## Start from a production trace
 

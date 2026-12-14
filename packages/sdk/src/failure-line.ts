@@ -28,14 +28,21 @@ function listed(name: string, items: unknown[]): string {
   return ` ${name}: ${short(items[0])}${more}.`;
 }
 
-/** A failed check with its numbers, e.g. "Refunds: expected 1, observed 2." */
-export function failureLine(check: {
-  label: string;
-  detail: string;
-  expected?: unknown;
-  actual?: unknown;
-}): string {
-  if (!("expected" in check) || !("actual" in check))
+/**
+ * A failed check with its numbers, e.g. "Refunds: expected 1, observed 2."
+ * preferDetail prints the check's own sentence instead: matches_control and
+ * extra_calls compare whole states and call counts, which JSON cut to a line hides.
+ */
+export function failureLine(
+  check: {
+    label: string;
+    detail: string;
+    expected?: unknown;
+    actual?: unknown;
+  },
+  { preferDetail = false }: { preferDetail?: boolean } = {},
+): string {
+  if (preferDetail || !("expected" in check) || !("actual" in check))
     return `${check.label}: ${check.detail}`;
   const { expected, actual } = check;
   const full = `${JSON.stringify(expected)}${JSON.stringify(actual)}`;

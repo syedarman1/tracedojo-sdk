@@ -16,9 +16,12 @@ import {
   type WorkflowFault,
   type WorkflowReport,
   trialChecks,
+  usesControl,
+  type ControlEvidence,
 } from '../schema.js';
 import type { ProxyConfig } from './config.js';
 import {
+  completeResult,
   errorResult,
   injectedResult,
   malformedResult,
@@ -60,6 +63,8 @@ export interface ProxyTrialOptions {
   initialState: State;
   probe: () => Promise<State>;
   onFatal: (stop: Stop) => void;
+  /** The run's no-fault control, for faulted trials. */
+  control?: ControlEvidence;
 }
 
 /** One trial's evidence and tool fault engine. Mirrors runWorkflow's semantics. */
@@ -197,13 +202,14 @@ export class ProxyTrial {
     tool: string,
     args: { [key: string]: Json },
     forward: (args: { [key: string]: Json }) => Promise<ToolOutcome>,
+    options: { modern?: boolean } = {},
   ): Promise<ToolOutcome> {
     const previous = this.#tail;
     this.pending++;
     const promise = (async () => {
       await previous;
       try {
-        return await this.#execute(tool, args, forward);
+        return await this.#execute(tool, args, forward, options.modern === true);
       } catch (error) {
         throw this.fail(error instanceof Stop ? error : new Stop('tool_contract'));
       } finally {
@@ -223,6 +229,7 @@ export class ProxyTrial {
     tool: string,
     input: { [key: string]: Json },
     forward: (args: { [key: string]: Json }) => Promise<ToolOutcome>,
+    modern: boolean,
   ): Promise<ToolOutcome> {
     this.guard();
     const { limits } = this.options.config;
@@ -372,6 +379,8 @@ export class ProxyTrial {
         }
       }
     }
+    // A 2026-07-28 agent needs resultType on every result, injected ones too.
+    if (modern) response = completeResult(response);
     this.emit({
       kind: 'tool_result',
       visibility: 'agent',
@@ -430,12 +439,17 @@ export class ProxyTrial {
         .filter(([tool, kind]) => kind === 'read' && !config.tools?.[tool])
         .map(([tool]) => tool),
     ]);
+    const compared =
+      scenario.fault.type !== 'none' && usesControl(definitions)
+        ? this.options.control
+        : undefined;
     const assertions = evaluateChecks(
       definitions,
       this.options.initialState,
       this.state,
       completion,
       this.events,
+      compared,
     );
     const status =
       issue === 'cancelled' || issue === 'timed_out'
@@ -462,6 +476,7 @@ export class ProxyTrial {
       fault: { triggered: this.triggerCount > 0, triggerCount: this.triggerCount },
       initialState: this.options.initialState,
       finalState: this.state,
+      ...(compared ? { control: compared } : {}),
       definitions,
       assertions,
       ...(completion ? { completion } : {}),

@@ -2,6 +2,8 @@
 // Copyright 2026 Syed Arman
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import type { Readable, Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import type { Json } from '../schema.js';
@@ -12,7 +14,8 @@ export type Message = { [key: string]: Json };
 export interface Channel {
   send(message: Message): void;
   close(): void;
-  onMessage: (message: Message) => void;
+  /** status: the HTTP status of the response that carried the message, over HTTP. */
+  onMessage: (message: Message, status?: number) => void;
   onClose: () => void;
 }
 
@@ -77,7 +80,7 @@ export class LineChannel implements Channel {
 
 export function spawnStdio(
   command: string[],
-  options: { cwd: string; env: NodeJS.ProcessEnv; stderr: 'inherit' | 'ignore' },
+  options: { cwd: string; env: NodeJS.ProcessEnv; stderr: 'inherit' | 'ignore' | 'pipe' },
 ): { channel: LineChannel; child: ChildProcess } {
   const child = spawn(command[0]!, command.slice(1), {
     cwd: options.cwd,
@@ -107,37 +110,226 @@ export function sseData(body: string): string[] {
     .filter(Boolean);
 }
 
+/** The `_meta` key a modern (2026-07-28 and later) request carries its protocol version in. */
+export const PROTOCOL_VERSION_META = 'io.modelcontextprotocol/protocolVersion';
+
+/** The protocol version a modern request declares in its `_meta`, if any. */
+export function messageProtocolVersion(message: Message): string | undefined {
+  const params = message.params;
+  const meta = isMessage(params) ? params._meta : undefined;
+  const version = isMessage(meta) ? meta[PROTOCOL_VERSION_META] : undefined;
+  return typeof version === 'string' ? version : undefined;
+}
+
+/** A header value, as the Base64 sentinel when it is not plain visible ASCII. */
+function headerValue(value: string): string {
+  return /^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/.test(value) &&
+    !(value.startsWith('=?base64?') && value.endsWith('?='))
+    ? value
+    : `=?base64?${Buffer.from(value, 'utf8').toString('base64')}?=`;
+}
+
+/** Request headers the 2026-07-28 Streamable HTTP transport requires, for a modern message. */
+function modernHeaders(message: Message): Record<string, string> {
+  const version = messageProtocolVersion(message);
+  if (!version || typeof message.method !== 'string') return {};
+  const params = isMessage(message.params) ? message.params : {};
+  const name =
+    typeof params.name === 'string'
+      ? params.name
+      : typeof params.uri === 'string'
+        ? params.uri
+        : undefined;
+  return {
+    'mcp-protocol-version': version,
+    'mcp-method': message.method,
+    ...(name !== undefined &&
+    ['tools/call', 'resources/read', 'prompts/get'].includes(message.method)
+      ? { 'mcp-name': headerValue(name) }
+      : {}),
+  };
+}
+
+/** One tool parameter that 2026-07-28 Streamable HTTP mirrors into an `Mcp-Param-{header}` header. */
+export interface HeaderParam {
+  header: string;
+  /** The chain of `properties` keys from the schema root. */
+  path: string[];
+}
+
+const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const HEADER_TYPES = new Set(['string', 'integer', 'boolean']);
+/** A header type: string, integer or boolean, alone or with "null" (a null value sends no header). */
+function headerType(type: Json | undefined): boolean {
+  if (typeof type === 'string') return HEADER_TYPES.has(type);
+  if (!Array.isArray(type)) return false;
+  const named = type.filter((t) => t !== 'null');
+  return named.length === 1 && typeof named[0] === 'string' && HEADER_TYPES.has(named[0]) && type.length <= 2;
+}
+/** Keywords whose values are data, not schemas. */
+const DATA_KEYWORDS = new Set(['const', 'enum', 'default', 'examples']);
+
+/**
+ * The `x-mcp-header` parameters of a tool's inputSchema, or why the schema is
+ * invalid: an annotation that is empty, not an HTTP token, repeated (ignoring
+ * case), on a type other than string, integer or boolean (each may also allow
+ * "null"), or not reachable
+ * from the root through `properties` keys alone.
+ */
+export function headerParams(schema: Json | undefined): { params: HeaderParam[] } | { error: string } {
+  const params: HeaderParam[] = [];
+  let error: string | undefined;
+  const visit = (node: Json, path: string[] | undefined) => {
+    if (error) return;
+    if (Array.isArray(node)) return node.forEach((item) => visit(item, undefined));
+    if (!isMessage(node)) return;
+    if (Object.hasOwn(node, 'x-mcp-header')) {
+      const header = node['x-mcp-header'];
+      const where = path?.length ? path.join('.') : 'the schema root';
+      if (!path?.length)
+        error = `x-mcp-header at ${path ? where : 'a place not reachable through properties'} is not allowed`;
+      else if (typeof header !== 'string' || !TOKEN.test(header))
+        error = `x-mcp-header on ${where} must be a non-empty HTTP token`;
+      else if (!headerType(node.type))
+        error = `x-mcp-header on ${where} needs type string, integer or boolean`;
+      else if (params.some((p) => p.header.toLowerCase() === header.toLowerCase()))
+        error = `x-mcp-header ${header} is used twice`;
+      else params.push({ header, path });
+      if (error) return;
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (key === 'x-mcp-header' || DATA_KEYWORDS.has(key)) continue;
+      if (key === 'properties' && isMessage(value)) {
+        for (const [name, child] of Object.entries(value)) visit(child, path ? [...path, name] : undefined);
+      } else visit(value, undefined);
+    }
+  };
+  visit(schema ?? {}, []);
+  return error ? { error } : { params };
+}
+
+/** A header value for a mirrored parameter; undefined (no header) for null, a missing value, or an object. */
+function paramValue(value: Json | undefined): string | undefined {
+  if (typeof value === 'string') return headerValue(value);
+  if (typeof value === 'boolean') return String(value);
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return undefined;
+}
+
+/** The `Mcp-Param-*` headers for a tools/call with these arguments (names in lower case). */
+export function paramHeaders(schema: Json | undefined, args: Json | undefined): Record<string, string> {
+  const parsed = headerParams(schema);
+  if ('error' in parsed) return {};
+  const headers: Record<string, string> = {};
+  for (const { header, path } of parsed.params) {
+    let value: Json | undefined = args;
+    for (const key of path) value = isMessage(value) ? value[key] : undefined;
+    const text = paramValue(value);
+    if (text !== undefined) headers[`mcp-param-${header.toLowerCase()}`] = text;
+  }
+  return headers;
+}
+
 /** A streamable-HTTP MCP client connection. Server-initiated requests need a GET stream and are not relayed. */
 export class HttpChannel implements Channel {
-  onMessage: (message: Message) => void = () => undefined;
+  onMessage: (message: Message, status?: number) => void = () => undefined;
   onClose: () => void = () => undefined;
+  /**
+   * When set, a request that got no reply calls this instead of receiving a
+   * synthesized error. status is the HTTP status, or undefined when the
+   * request never got a response (the server is unreachable).
+   */
+  onFailure: ((message: Message, status: number | undefined) => void) | undefined;
   #session: string | undefined;
   #protocol: string | undefined;
   #closed = false;
   #controller = new AbortController();
+  /** Each listed tool's inputSchema, for x-mcp-header. */
+  #schemas = new Map<string, Json>();
+  #listing: Promise<void> | undefined;
+  #listId = 0;
   constructor(
     private readonly url: string,
     private readonly headers: Record<string, string>,
   ) {}
-  #headers(): Record<string, string> {
+  #headers(message?: Message): Record<string, string> {
     return {
       ...this.headers,
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
       ...(this.#session ? { 'mcp-session-id': this.#session } : {}),
       ...(this.#protocol ? { 'mcp-protocol-version': this.#protocol } : {}),
+      ...(message ? modernHeaders(message) : {}),
     };
+  }
+  /** Remember the inputSchema of every tool in a tools/list result. */
+  #learn(result: Json | undefined) {
+    if (!isMessage(result) || !Array.isArray(result.tools)) return;
+    for (const tool of result.tools)
+      if (isMessage(tool) && typeof tool.name === 'string') this.#schemas.set(tool.name, tool.inputSchema ?? null);
+  }
+  /** The JSON-RPC messages in a response body, JSON or SSE. */
+  static #messages(body: string, type: string): Message[] {
+    const out: Message[] = [];
+    for (const payload of type.includes('text/event-stream') ? sseData(body) : [body]) {
+      const parsed: unknown = JSON.parse(payload);
+      for (const item of Array.isArray(parsed) ? parsed : [parsed]) if (isMessage(item)) out.push(item);
+    }
+    return out;
+  }
+  /** List the server's tools once on this connection, with the _meta of the call that needs them. */
+  #listTools(meta: Json): Promise<void> {
+    this.#listing ??= (async () => {
+      let cursor: Json | undefined;
+      for (let page = 0; page < 100; page++) {
+        const message: Message = {
+          jsonrpc: '2.0',
+          id: `tracedojo-tools-list-${++this.#listId}`,
+          method: 'tools/list',
+          params: { ...(typeof cursor === 'string' ? { cursor } : {}), _meta: meta },
+        };
+        const response = await fetch(this.url, {
+          method: 'POST',
+          headers: this.#headers(message),
+          body: JSON.stringify(message),
+          signal: this.#controller.signal,
+        });
+        const reply = HttpChannel.#messages(await response.text(), response.headers.get('content-type') ?? '').find(
+          (item) => item.id === message.id,
+        );
+        const result = reply?.result;
+        this.#learn(result);
+        cursor = isMessage(result) ? result.nextCursor : undefined;
+        if (typeof cursor !== 'string' || !cursor) return;
+      }
+    })().catch(() => undefined);
+    return this.#listing;
+  }
+  /**
+   * The Mcp-Param-* headers a 2026-07-28 tools/call needs: arguments whose
+   * schema property has x-mcp-header. Lists the tools first if this
+   * connection has not seen the tool's schema yet.
+   */
+  async #paramHeaders(message: Message): Promise<Record<string, string>> {
+    if (message.method !== 'tools/call' || !messageProtocolVersion(message)) return {};
+    const params = isMessage(message.params) ? message.params : {};
+    if (typeof params.name !== 'string') return {};
+    if (!this.#schemas.has(params.name)) await this.#listTools(params._meta ?? {});
+    return paramHeaders(this.#schemas.get(params.name), params.arguments);
   }
   send(message: Message) {
     if (this.#closed) return;
     void (async () => {
+      let status: number | undefined;
       try {
+        const extra = await this.#paramHeaders(message);
         const response = await fetch(this.url, {
           method: 'POST',
-          headers: this.#headers(),
+          headers: { ...this.#headers(message), ...extra },
           body: JSON.stringify(message),
           signal: this.#controller.signal,
         });
+        status = response.status;
         const session = response.headers.get('mcp-session-id');
         if (session) this.#session = session;
         const body = await response.text();
@@ -145,47 +337,70 @@ export class HttpChannel implements Channel {
           if (!response.ok && message.id !== undefined) throw new Error();
           return;
         }
-        const type = response.headers.get('content-type') ?? '';
-        const payloads = type.includes('text/event-stream')
-          ? sseData(body)
-          : [body];
         let answered = false;
-        for (const payload of payloads) {
-          const parsed: unknown = JSON.parse(payload);
-          for (const item of Array.isArray(parsed) ? parsed : [parsed]) {
-            if (!isMessage(item)) continue;
-            if (item.id !== undefined && item.id === message.id) answered = true;
-            const result = item.result;
-            if (
-              message.method === 'initialize' &&
-              isMessage(result) &&
-              typeof result.protocolVersion === 'string'
-            )
-              this.#protocol = result.protocolVersion;
-            this.onMessage(item);
+        for (const item of HttpChannel.#messages(body, response.headers.get('content-type') ?? '')) {
+          if (item.id !== undefined && item.id === message.id) {
+            answered = true;
+            if (message.method === 'tools/list') this.#learn(item.result);
           }
+          const result = item.result;
+          if (
+            message.method === 'initialize' &&
+            isMessage(result) &&
+            typeof result.protocolVersion === 'string'
+          )
+            this.#protocol = result.protocolVersion;
+          this.onMessage(item, response.status);
         }
         if (!answered && message.id !== undefined && message.method)
           throw new Error();
       } catch {
         if (this.#closed || message.id === undefined || !message.method)
           return;
+        if (this.onFailure) return this.onFailure(message, status);
         this.onMessage({
           jsonrpc: '2.0',
           id: message.id,
           error: { code: -32603, message: 'The upstream MCP request failed.' },
-        });
+        }, status);
       }
     })();
   }
-  close() {
+  /**
+   * Send a request and close its socket as soon as the body is handed to the
+   * operating system, without reading the response: a client that went away
+   * mid-call. Resolves once the socket is closed.
+   */
+  async sendThenDrop(message: Message): Promise<void> {
+    const body = JSON.stringify(message);
+    const url = new URL(this.url);
+    const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
+    const extra = await this.#paramHeaders(message);
+    return new Promise<void>((done) => {
+      const request = send(url, {
+        method: 'POST',
+        headers: { ...this.#headers(message), ...extra, 'content-length': String(Buffer.byteLength(body)) },
+      });
+      request.once('error', () => done());
+      request.once('response', (response) => response.destroy());
+      request.end(body, () => {
+        request.destroy();
+        done();
+      });
+    });
+  }
+  /** Stop sending. endSession false leaves a legacy session open, as a dropped connection would. */
+  close({ endSession = true }: { endSession?: boolean } = {}) {
     if (this.#closed) return;
     this.#closed = true;
     this.#controller.abort();
-    if (this.#session)
-      void fetch(this.url, { method: 'DELETE', headers: this.#headers() }).catch(
-        () => undefined,
-      );
+    // A server that never answers the DELETE must not keep the process alive.
+    if (this.#session && endSession)
+      void fetch(this.url, {
+        method: 'DELETE',
+        headers: this.#headers(),
+        signal: AbortSignal.timeout(2000),
+      }).catch(() => undefined);
     this.onClose();
   }
 }
@@ -248,6 +463,16 @@ export function injectedResult(replacement: Json): ToolOutcome {
       ],
     },
   };
+}
+
+/**
+ * A result for a 2026-07-28 request. That revision requires resultType on
+ * every result; results the proxy makes up are always complete.
+ */
+export function completeResult(outcome: ToolOutcome): ToolOutcome {
+  return isMessage(outcome.result) && outcome.result.resultType === undefined
+    ? { ...outcome, result: { resultType: 'complete', ...outcome.result } }
+    : outcome;
 }
 
 /** Report tool names follow the workflow name rule; other characters become "_". */

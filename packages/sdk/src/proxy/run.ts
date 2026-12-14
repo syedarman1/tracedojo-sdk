@@ -2,7 +2,7 @@
 // Copyright 2026 Syed Arman
 
 import { createHash, randomUUID } from 'node:crypto';
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import {
   createServer,
@@ -21,6 +21,8 @@ import {
   stableJson,
   unreachedFault,
   runControl,
+  controlEvidence,
+  type ControlEvidence,
   workflowBatchSchema,
   type Json,
   type State,
@@ -28,6 +30,7 @@ import {
   type WorkflowCompletion,
   type WorkflowReport,
 } from '../schema.js';
+import { runStateCommand } from '../state-command.js';
 import {
   expandRecord,
   parseProxyConfig,
@@ -36,6 +39,7 @@ import {
 import {
   HttpChannel,
   LineChannel,
+  messageProtocolVersion,
   reportToolName,
   spawnStdio,
   type Channel,
@@ -45,6 +49,7 @@ import {
 import { defaultOrigins, handleModelRequest, type Provider } from './model.js';
 import { ProxyTrial, Stop, type Issue } from './trial.js';
 import { loadModelScript, startScriptedModel } from '../model/server.js';
+import { detectEra, type Era } from '../server/client.js';
 
 export { parseProxyConfig, proxyConfigSchema } from './config.js';
 export type { ProxyConfig } from './config.js';
@@ -76,18 +81,22 @@ class McpSession {
   #lists = new Set<string>();
   #next = 0;
   #prefix = `tracedojo-${randomUUID()}-`;
+  /** Set once the agent sends a 2026-07-28 (or later) request. */
+  #modern = false;
   constructor(
     private readonly trial: ProxyTrial,
     private readonly upstream: Channel,
-    private readonly toAgent: (message: Message) => void,
+    /** status: the upstream HTTP status of the response that carried a relayed message. */
+    private readonly toAgent: (message: Message, status?: number) => void,
   ) {
-    upstream.onMessage = (message) => this.#fromUpstream(message);
+    upstream.onMessage = (message, status) => this.#fromUpstream(message, status);
     upstream.onClose = () => {
       for (const { reject } of this.#pending.values()) reject();
       this.#pending.clear();
     };
   }
   fromAgent(message: Message) {
+    if (messageProtocolVersion(message)) this.#modern = true;
     if (
       message.method === 'tools/call' &&
       message.id !== undefined &&
@@ -98,8 +107,11 @@ class McpSession {
       const name = typeof params.name === 'string' ? params.name : '';
       const args = isMessage(params.arguments) ? params.arguments : {};
       this.trial
-        .callTool(reportToolName(name), args, (forwarded) =>
-          this.#forward({ ...params, arguments: forwarded }),
+        .callTool(
+          reportToolName(name),
+          args,
+          (forwarded) => this.#forward({ ...params, arguments: forwarded }),
+          { modern: this.#modern },
         )
         .then(
           (outcome) => this.toAgent({ jsonrpc: '2.0', id, ...outcome }),
@@ -126,7 +138,7 @@ class McpSession {
       this.upstream.send({ jsonrpc: '2.0', id, method: 'tools/call', params });
     });
   }
-  #fromUpstream(message: Message) {
+  #fromUpstream(message: Message, status?: number) {
     if (message.id !== undefined && message.method === undefined) {
       const key = JSON.stringify(message.id);
       const pending = this.#pending.get(key);
@@ -155,30 +167,13 @@ class McpSession {
               );
       }
     }
-    this.toAgent(message);
+    this.toAgent(message, status);
   }
   close() {
     this.upstream.close();
   }
 }
 
-function runCommand(
-  command: string[],
-  cwd: string,
-  env: NodeJS.ProcessEnv,
-): Promise<string> {
-  return new Promise((done, fail) =>
-    execFile(
-      command[0]!,
-      command.slice(1),
-      { cwd, env, timeout: 60000, maxBuffer: 2_000_000 },
-      (error, stdout) =>
-        error
-          ? fail(new Error(`State command failed: ${command[0]}`))
-          : done(stdout),
-    ),
-  );
-}
 
 async function readBody(request: IncomingMessage, limit: number) {
   const chunks: Buffer[] = [];
@@ -217,7 +212,30 @@ function killGroup(child: ChildProcess) {
 interface ActiveTrial {
   trial: ProxyTrial;
   sessions: Set<{ close(): void }>;
-  http: Map<string, { session: McpSession; waiters: Map<string, (m: Message) => void> }>;
+  http: Map<string, HttpEntry>;
+  /** One shared upstream connection per server for sessionless 2026-07-28 requests. */
+  stateless: Map<string, HttpEntry>;
+}
+
+interface HttpEntry {
+  session: McpSession;
+  waiters: Map<string, (m: Message, status?: number) => void>;
+}
+
+/** The reply a legacy endpoint gives a request with no session: dual-era clients fall back to initialize on it. */
+const MISSING_SESSION = {
+  jsonrpc: '2.0',
+  id: null,
+  error: { code: -32000, message: 'Unknown or missing MCP session.' },
+} as const;
+
+/** HTTP status the 2026-07-28 transport gives a single JSON-RPC error reply. */
+function modernStatus(reply: Message): number {
+  const error = reply.error;
+  const code = isMessage(error) ? error.code : undefined;
+  if (code === -32601) return 404;
+  if (code === -32020 || code === -32021 || code === -32022) return 400;
+  return 200;
 }
 
 /**
@@ -260,7 +278,7 @@ export async function runProxy(
   );
   const probe = async (): Promise<State> => {
     const parsed: unknown = JSON.parse(
-      await runCommand(config.state.probe, at(config.state.cwd), stateEnv),
+      await runStateCommand(config.state.probe, at(config.state.cwd), stateEnv),
     );
     if (!isMessage(parsed))
       throw new Error('The state probe must print one JSON object.');
@@ -269,7 +287,7 @@ export async function runProxy(
   };
   const reset = async () => {
     if (config.state.reset)
-      await runCommand(config.state.reset, at(config.state.cwd), stateEnv);
+      await runStateCommand(config.state.reset, at(config.state.cwd), stateEnv);
   };
 
   let active: ActiveTrial | undefined;
@@ -286,7 +304,7 @@ export async function runProxy(
   const openSession = (
     server: string,
     current: ActiveTrial,
-    toAgent: (message: Message) => void,
+    toAgent: (message: Message, status?: number) => void,
   ) => {
     const spec = servers[server]!;
     const upstream: Channel =
@@ -304,6 +322,16 @@ export async function runProxy(
   const json = (response: ServerResponse, status: number, body: Json) => {
     response.writeHead(status, { 'content-type': 'application/json' });
     response.end(JSON.stringify(body));
+  };
+  // Each upstream's era, learned once per run with the server client's probe.
+  const eras = new Map<string, Promise<Era | undefined>>();
+  const upstreamEra = (server: string) => {
+    let era = eras.get(server);
+    if (!era) {
+      era = detectEra(servers[server]!, { baseDir: base, stderr: output });
+      eras.set(server, era);
+    }
+    return era;
   };
   const handleMcp = async (
     server: string,
@@ -328,25 +356,36 @@ export async function runProxy(
     }
     const parsed: unknown = JSON.parse(await readBody(request, 20_000_000));
     const messages = (Array.isArray(parsed) ? parsed : [parsed]).filter(isMessage);
-    let id = typeof sessionId === 'string' ? sessionId : undefined;
-    let entry = id ? current.http.get(id) : undefined;
-    if (!entry) {
-      if (id || !messages.some((m) => m.method === 'initialize'))
-        return json(response, id ? 404 : 400, {
-          jsonrpc: '2.0',
-          id: null,
-          error: { code: -32000, message: 'Unknown or missing MCP session.' },
-        });
-      id = randomUUID();
-      const waiters = new Map<string, (m: Message) => void>();
-      const session = openSession(server, current, (message) => {
+    const open = (): HttpEntry => {
+      const waiters = new Map<string, (m: Message, status?: number) => void>();
+      const session = openSession(server, current, (message, status) => {
         if (message.id === undefined || message.method !== undefined) return;
         const key = JSON.stringify(message.id);
         const waiter = waiters.get(key);
         waiters.delete(key);
-        waiter?.(message);
+        waiter?.(message, status);
       });
-      entry = { session, waiters };
+      return { session, waiters };
+    };
+    let id = typeof sessionId === 'string' ? sessionId : undefined;
+    let entry = id ? current.http.get(id) : undefined;
+    // 2026-07-28 has no initialize and no sessions: each request carries its
+    // version in _meta. Relay those over one shared upstream connection, but
+    // only to a modern upstream. A legacy upstream gets the legacy answer, so
+    // a dual-era agent falls back to initialize as it would without the proxy.
+    if (
+      !entry &&
+      !id &&
+      messages.length > 0 &&
+      messages.every((m) => messageProtocolVersion(m) !== undefined) &&
+      (await upstreamEra(server)) !== 'legacy'
+    )
+      return relayStateless(server, current, open, parsed, messages, response);
+    if (!entry) {
+      if (id || !messages.some((m) => m.method === 'initialize'))
+        return json(response, id ? 404 : 400, MISSING_SESSION);
+      id = randomUUID();
+      entry = open();
       current.http.set(id, entry);
     }
     const requests = messages.filter(
@@ -363,13 +402,7 @@ export async function runProxy(
       response.writeHead(202, { 'mcp-session-id': id }).end();
       return;
     }
-    const closed = new Promise<undefined>((done) => {
-      if (current.trial.closedSignal.aborted) done(undefined);
-      current.trial.closedSignal.addEventListener('abort', () => done(undefined), {
-        once: true,
-      });
-    });
-    const results = await Promise.race([Promise.all(answers), closed]);
+    const results = await untilClosed(current, Promise.all(answers));
     if (!results)
       return json(response, 503, { error: 'The TraceDojo trial ended.' });
     response.writeHead(200, {
@@ -377,6 +410,70 @@ export async function runProxy(
       'mcp-session-id': id,
     });
     response.end(JSON.stringify(Array.isArray(parsed) ? results : results[0]));
+  };
+  /** Resolve with the answers, or undefined once the trial closes. */
+  const untilClosed = <T>(current: ActiveTrial, answers: Promise<T>) =>
+    Promise.race([
+      answers,
+      new Promise<undefined>((done) => {
+        if (current.trial.closedSignal.aborted) done(undefined);
+        current.trial.closedSignal.addEventListener('abort', () => done(undefined), {
+          once: true,
+        });
+      }),
+    ]);
+  /**
+   * Relay sessionless 2026-07-28 messages. Request ids are rewritten so
+   * concurrent agents sharing the upstream connection cannot collide, and no
+   * session id is minted. A reply that came over HTTP keeps the upstream's
+   * status; tool results the proxy shaped, and stdio replies, get the spec
+   * status for their body (404 for an unknown method, 400 for version and
+   * header errors).
+   */
+  const relayStateless = async (
+    server: string,
+    current: ActiveTrial,
+    open: () => HttpEntry,
+    parsed: unknown,
+    messages: Message[],
+    response: ServerResponse,
+  ) => {
+    let entry = current.stateless.get(server);
+    if (!entry) {
+      entry = open();
+      current.stateless.set(server, entry);
+    }
+    const { session, waiters } = entry;
+    const answers: Promise<{ reply: Message; status?: number }>[] = [];
+    for (const message of messages) {
+      if (message.method === undefined || message.id === undefined) {
+        session.fromAgent(message);
+        continue;
+      }
+      const original = message.id;
+      const relayId = `tracedojo-http-${randomUUID()}`;
+      // Tool calls are answered by the trial, not relayed: no upstream status.
+      const tool = message.method === 'tools/call';
+      answers.push(
+        new Promise((done) =>
+          waiters.set(JSON.stringify(relayId), (reply, status) =>
+            done({ reply: { ...reply, id: original }, ...(tool || status === undefined ? {} : { status }) }),
+          ),
+        ),
+      );
+      session.fromAgent({ ...message, id: relayId });
+    }
+    if (!answers.length) {
+      response.writeHead(202).end();
+      return;
+    }
+    const results = await untilClosed(current, Promise.all(answers));
+    if (!results)
+      return json(response, 503, { error: 'The TraceDojo trial ended.' });
+    if (Array.isArray(parsed))
+      return json(response, 200, results.map((r) => r.reply));
+    const { reply, status } = results[0]!;
+    json(response, status ?? modernStatus(reply), reply);
   };
 
   const standIn = script ? await startScriptedModel(script) : undefined;
@@ -476,6 +573,7 @@ export async function runProxy(
   };
   let fingerprint = '';
   let controlState: State | undefined;
+  let control: ControlEvidence | undefined;
 
   const runTrial = async (
     scenario: ProxyConfig['scenarios'][number] | {
@@ -511,11 +609,17 @@ export async function runProxy(
       scenario,
       initialState,
       probe,
+      ...(control ? { control } : {}),
       onFatal: () => {
         if (child) killGroup(child);
       },
     });
-    const current: ActiveTrial = { trial, sessions: new Set(), http: new Map() };
+    const current: ActiveTrial = {
+      trial,
+      sessions: new Set(),
+      http: new Map(),
+      stateless: new Map(),
+    };
     active = current;
     const scratch = await mkdtemp(join(tmpdir(), 'tracedojo-proxy-'));
     const completionFile = join(scratch, 'completion.json');
@@ -630,7 +734,7 @@ export async function runProxy(
   };
 
   try {
-    const control = await runControl(async () => {
+    const outcome = await runControl(async () => {
       const report = await runTrial({
         id: 'baseline',
         title: 'No-fault control',
@@ -643,16 +747,17 @@ export async function runProxy(
         );
       return report;
     }, options.signal);
-    const { baseline } = control;
+    const { baseline } = outcome;
+    control = controlEvidence(baseline);
     const batch: WorkflowBatch = {
       schemaVersion: 'workflow-batch/1',
-      ...control,
+      ...outcome,
       runs: [],
       planned: config.scenarios.length * trials,
     };
     if (baseline.status !== 'passed')
-      batch.skippedReason = control.failedControls
-        ? `The no-fault control did not pass in ${control.failedControls.length + 1} attempts. Fault trials were skipped.`
+      batch.skippedReason = outcome.failedControls
+        ? `The no-fault control did not pass in ${outcome.failedControls.length + 1} attempts. Fault trials were skipped.`
         : 'The no-fault control did not pass. Fault trials were skipped.';
     else
       outer: for (const scenario of config.scenarios)
