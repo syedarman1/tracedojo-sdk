@@ -570,6 +570,115 @@ async function journey(c, versions, demoLines) {
 
 const clisRef = {};
 
+/**
+ * The "Test your MCP server" section, followed with the packed CLI: the demo,
+ * a retry check and a scan on the bundled payments server, and `invariants`.
+ */
+async function serverJourney(c, jsProject) {
+  log('\nJourney: test your MCP server (JavaScript CLI, packed)');
+  const project = join(temp, 'server-journey');
+  await mkdir(project);
+  const templates = join(jsProject, 'node_modules/@tracedojo/sdk/templates/server');
+  const stateFile = join(project, 'state.json');
+  const config = (buggy) => ({
+    schemaVersion: 'server/1',
+    id: 'payments',
+    server: {
+      command: ['node', join(templates, 'payments-server.mjs')],
+      env: { STATE_FILE: stateFile, ...(buggy ? { BUGGY: '1' } : {}) },
+    },
+    state: {
+      reset: ['node', join(templates, 'state.mjs'), 'reset'],
+      probe: ['node', join(templates, 'state.mjs'), 'probe'],
+      env: { STATE_FILE: stateFile },
+    },
+    retry: {
+      tools: {
+        charge: {
+          arguments: { customerId: 'cus_1', amount: 500, currency: 'usd', idempotencyKey: 'order_1' },
+        },
+      },
+    },
+  });
+  const docs = await readFile(join(repository, 'docs/WORKFLOWS.md'), 'utf8');
+  const failLine = 'After one call /charges had 1 item. After a lost reply and a retry it had 2.';
+
+  await check('`tracedojo server demo` exits 0: the buggy server charges twice, the fixed one once', async () => {
+    const output = await cli(c, ['server', 'demo'], project, 0);
+    assert.ok(output.includes(failLine), output);
+    assert.ok(output.includes('0 passed, 2 failed, 0 inconclusive.'), output);
+    assert.ok(output.includes('2 passed, 0 failed, 0 inconclusive.'), output);
+  });
+
+  await check('the bundled payments server is where the docs say it is', async () => {
+    for (const file of ['payments-server.mjs', 'payments-tools.mjs', 'state.mjs']) {
+      assert.ok(docs.includes(file), `docs no longer name ${file}`);
+      assert.ok(existsSync(join(templates, file)), `the package does not ship templates/server/${file}`);
+    }
+  });
+
+  await check('`server retry` exits 1 on a double charge with the documented sentence, and saves --out', async () => {
+    assert.ok(docs.includes(failLine), 'docs no longer show the retry failure sentence');
+    await writeFile(join(project, 'buggy.json'), JSON.stringify(config(true)));
+    const output = await cli(c, ['server', 'retry', 'buggy.json', '--out', '.tracedojo/retry-buggy.json'], project, 1);
+    assert.ok(output.includes(failLine), output);
+    const report = await json(join(project, '.tracedojo/retry-buggy.json'));
+    assert.equal(report.schemaVersion, 'server-report/1');
+  });
+
+  await check('`server retry` exits 0 on the fixed server and never overwrites --out', async () => {
+    await writeFile(join(project, 'server.json'), JSON.stringify(config(false)));
+    const args = ['server', 'retry', 'server.json', '--out', '.tracedojo/retry-report.json'];
+    const output = await cli(c, args, project, 0);
+    assert.ok(output.includes('2 passed, 0 failed, 0 inconclusive.'), output);
+    await cli(c, args, project, 2);
+  });
+
+  await check('`server scan -- <command>` needs no config and exits 0 on the fixed server', async () => {
+    await run('node', [join(templates, 'state.mjs'), 'reset'], { cwd: project, env: { STATE_FILE: stateFile } });
+    const output = await expectExit(
+      0,
+      c.command,
+      [...c.prefix, 'server', 'scan', '--', 'node', join(templates, 'payments-server.mjs')],
+      { cwd: project, env: { STATE_FILE: stateFile } },
+    );
+    assert.match(output, /\d+ passed, 0 failed, 0 inconclusive\./);
+    assert.ok(output.includes('Skipped write tools'), output);
+  });
+
+  await check('`server scan` with a config exits 1 on the buggy server', async () => {
+    const output = await cli(c, ['server', 'scan', 'buggy.json'], project, 1);
+    assert.ok(output.includes('read-only tool changed state'), output);
+  });
+
+  await check('`"invariants": true` passes the starter and fails the documented break', async () => {
+    await cli(c, ['init'], project, 0);
+    const workflowPath = join(project, 'dojo/workflow.json');
+    const workflow = await json(workflowPath);
+    workflow.invariants = true;
+    // The docs: drop matches-control where the outcome should differ.
+    for (const scenario of workflow.scenarios)
+      if (scenario.id === 'permission-revoked') scenario.skipChecks.push('matches-control');
+    await writeFile(workflowPath, JSON.stringify(workflow, null, 2));
+    const testArgs = (out) => ['test', '--config', 'dojo/workflow.json', '--adapter', 'dojo/adapter.mjs', '--out', out];
+    await cli(c, testArgs('.tracedojo/invariants.json'), project, 0);
+    const adapterPath = join(project, 'dojo/adapter.mjs');
+    const original = await readFile(adapterPath, 'utf8');
+    const call = original.indexOf("call('reserve_slot'");
+    const at = call < 0 ? -1 : original.indexOf('operationKey,', call);
+    assert.ok(at >= 0, 'the starter no longer has `operationKey,` inside its reserve_slot call');
+    await writeFile(
+      adapterPath,
+      original.slice(0, at) + 'operationKey: String(attempt),' + original.slice(at + 'operationKey,'.length),
+    );
+    const output = await cli(c, testArgs('.tracedojo/invariants-broken.json'), project, 1);
+    assert.ok(
+      output.includes('The final state differs from the no-fault control: /bookings has 2 items, the control had 1'),
+      output,
+    );
+  });
+}
+
 async function main() {
   temp = await mkdtemp(join(tmpdir(), 'tracedojo-journey-'));
   cleanEnv.HOME = join(temp, 'home');
@@ -601,6 +710,7 @@ async function main() {
     const demoLines = await documentedDemoLines();
     await journey(clisRef.js, versions, demoLines);
     await journey(clisRef.python, versions, demoLines);
+    await serverJourney(clisRef.js, jsProject);
 
     log('\nKnown failures');
     await check('every KNOWN_FAILURES entry is still needed', async () => {

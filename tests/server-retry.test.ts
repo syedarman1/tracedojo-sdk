@@ -476,3 +476,55 @@ test('an error in one retry run is recorded as inconclusive and the check goes o
   assert.match(cases['lost reply']!.reason, /stopped with an error: State command failed: node .*connection to the test database was lost/);
   assert.equal(cases['dropped connection']!.verdict, 'pass', cases['dropped connection']!.reason);
 });
+
+const textServer = join(fixtures, 'text-server.mjs');
+function textConfig(file: string, tools: Record<string, unknown>) {
+  return parseServerConfig({
+    schemaVersion: 'server/1',
+    id: 'text',
+    server: { command: [process.execPath, textServer], env: { STATE_FILE: file } },
+    timeoutMs: 5000,
+    state: {
+      reset: [process.execPath, stateScript, 'reset'],
+      probe: [process.execPath, stateScript, 'probe'],
+      env: { STATE_FILE: file },
+    },
+    retry: { tools },
+  });
+}
+
+test('a retry that only rewrote text is inconclusive, not a pass', async (t) => {
+  // send_receipt writes only text, and sends the receipt again on the retry.
+  // Array lengths and numbers show none of it, so there is nothing to pass on.
+  const { dir, file } = await scratch(t);
+  const report = await runRetryCheck(
+    textConfig(file, { send_receipt: { arguments: { order: 'o1' } } }),
+    { baseDir: dir },
+  );
+  assert.equal(report.cases.length, 2);
+  for (const c of report.cases) {
+    assert.equal(c.verdict, 'inconclusive', c.reason);
+    assert.match(
+      c.reason,
+      /the retry changed text at \/emails, which the default comparison leaves out\. Add it to compare to check it, or to ignore if it changes on every call\./,
+    );
+  }
+});
+
+test('refusedIsDuplicate turns a refused retry that left one write into a pass', async (t) => {
+  const { dir, file } = await scratch(t);
+  const args = { arguments: { amount: 5, key: 'k1' } };
+  const strict = await runRetryCheck(textConfig(file, { charge_once: args }), { baseDir: dir });
+  for (const c of strict.cases) {
+    assert.equal(c.verdict, 'inconclusive', c.reason);
+    assert.match(c.reason, /refusedIsDuplicate/);
+  }
+  const report = await runRetryCheck(
+    textConfig(file, { charge_once: { ...args, refusedIsDuplicate: true } }),
+    { baseDir: dir },
+  );
+  for (const c of report.cases) {
+    assert.equal(c.verdict, 'pass', c.reason);
+    assert.match(c.reason, /The retry was refused \(result .*duplicate request.*\), which refusedIsDuplicate counts as the server's answer to a duplicate\./);
+  }
+});

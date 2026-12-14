@@ -47,6 +47,11 @@ export const serverConfigSchema = z.strictObject({
           ignore: pointers.optional(),
           /** Paths compared in full, on top of array lengths and numbers. */
           compare: pointers.optional(),
+          /**
+           * The server answers a duplicate with an error. A refused retry that
+           * left exactly one write then passes instead of being inconclusive.
+           */
+          refusedIsDuplicate: z.boolean().optional(),
         }),
       ),
     })
