@@ -328,8 +328,14 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
     if (outcome.kind !== 'crash' && outcome.kind !== 'hang') return;
     try {
       await client.reconnect({ graceMs: 0 });
+      // The 2026-07-28 era has no handshake, so ask whether the server is still there.
+      if (client.era === 'modern') {
+        const alive = await client.request('server/discover');
+        if (alive.kind === 'crash' || alive.kind === 'closed') throw new Error(describe(alive));
+      }
     } catch (error) {
       down = error instanceof Error ? error.message : String(error);
+      if ('url' in spec) down += ' TraceDojo did not start this server, so start it again and rerun.';
     }
   };
 
@@ -441,7 +447,7 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
         await attempt(
           tool.name,
           input.case,
-          `input with a ${input.case}`,
+          `the "${input.case}" input`,
           () => client.callTool(tool.name, input.arguments),
           kind,
         );

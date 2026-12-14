@@ -595,7 +595,9 @@ so those cases are inconclusive and the reason names the status or error code.
 Every verdict prints the exact message sent, the reply, and the reason, so you
 can check it by hand. There is no overall score. After a crash or a hang the
 scan starts the server again and carries on, so one bad field does not hide
-the rest.
+the rest. A server reached with `--url` is not TraceDojo's to start: if a case
+takes it down, that case fails, the cases after it are inconclusive, and the
+reason says to start the server again and rerun.
 
 By default invalid input goes only to read-only tools: tools with
 `readOnlyHint: true`, or tools you declare as `read`. Write tools are listed as
@@ -710,7 +712,11 @@ pass: the resend would only be a first call. A server that stops work when the
 client goes away, as 2026-07-28 asks over HTTP, gets this result for the
 dropped connection. A retry the server refuses, with a JSON-RPC error or an
 `isError` result, is inconclusive too unless the state still changed: a
-refused retry cannot show whether an accepted one applies once. If a reset,
+refused retry cannot show whether an accepted one applies once. If refusing is
+how your server answers a duplicate, such as a "duplicate request" error for a
+repeated key, set `"refusedIsDuplicate": true` on that tool next to its
+`arguments`. A refused retry that left exactly one write then passes, and the
+reason says the refusal was counted that way. If a reset,
 probe or reconnect fails partway, that run is recorded as inconclusive with the
 error, the check goes on with the next run and tool, and `--out` is still
 written.
@@ -723,7 +729,8 @@ entries it has, and by the numbers inside its entries, wherever they sit. New
 IDs alone never differ, and a second entry still fails. List numbers that change
 on every write, such as timestamps, in `ignore`; `*` matches any key or array
 index. `compare` lists paths that must match in full, such as
-`["/charges/*/status"]`. A failure names the first difference:
+`["/charges/*/status"]`. A failure names the first difference. An array is
+counted in items, and a map keyed by generated IDs in entries:
 
 ```text
 FAIL         retry charge lost reply
@@ -734,6 +741,13 @@ FAIL         retry charge lost reply
 FAIL         retry charge lost reply
   After one call /charges had 1 entry. After a lost reply and a retry it had 2.
 ```
+
+Text gets one extra check, inside each retry run: the state just before the
+retry against the state after it. If the retry changed any text, such as a
+second `receipt;` in an email log, and nothing else differed, the run is
+inconclusive and names the paths. Add them to `compare` to check them, or to
+`ignore` if they change on every call. A run with no array lengths or numbers
+to check can still pass, when its keys match and the retry changed no text.
 
 A pass names what one call changed and how many values matched. Every case also
 records the exact retry request and its reply in the `--out` report, with the

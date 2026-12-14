@@ -66,9 +66,13 @@ export function formatServerReport(report: ServerReport): string {
   const lines = [
     `${report.id}: ${report.server.name ?? 'MCP server'} (${report.server.era}, ${report.server.protocolVersion})`,
   ];
+  let previous: ServerCase | undefined;
   for (const c of report.cases) {
     lines.push(`${label[c.verdict].padEnd(12)} ${c.check} ${c.tool} ${c.case}`);
-    lines.push(`  ${c.reason}`);
+    // A tool whose cases all stop for one reason says it once.
+    const repeated = previous?.tool === c.tool && previous.verdict === c.verdict && previous.reason === c.reason;
+    lines.push(repeated ? '  Same reason as the case above.' : `  ${c.reason}`);
+    previous = c;
     if (c.sent !== undefined) lines.push(`  sent: ${JSON.stringify(c.sent)}`);
     if (c.reply !== undefined) lines.push(`  reply: ${JSON.stringify(c.reply)}`);
   }

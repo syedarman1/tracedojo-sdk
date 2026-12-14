@@ -119,7 +119,23 @@ def _read_json(path: str | Path) -> Any:
         raise TracedojoError("JSON exceeds the 5 MB limit.")
     value = loads(file.read_text("utf-8"))
     bounded_json(value)
+    if _uses_control_checks(value):
+        raise TracedojoError(
+            "This file uses invariants (matches_control or extra_calls), which the Python "
+            "package does not read yet. Use the JavaScript CLI for it: npx tracedojo."
+        )
     return value
+
+
+def _uses_control_checks(value: Any) -> bool:
+    """Whether a config or report uses the JavaScript SDK's control comparison checks."""
+    if isinstance(value, list):
+        return any(_uses_control_checks(item) for item in value)
+    if not isinstance(value, dict):
+        return False
+    if value.get("invariants") is True or value.get("type") in ("matches_control", "extra_calls"):
+        return True
+    return any(_uses_control_checks(item) for item in value.values())
 
 
 def _reserve(path: Path) -> int:

@@ -275,3 +275,19 @@ def test_hints_stay_plain_outside_uvx(monkeypatch: pytest.MonkeyPatch, tmp_path:
     monkeypatch.chdir(tmp_path)
     assert main(["init"]) == 0
     assert "Run it: tracedojo test" in capsys.readouterr().out
+
+
+def test_a_report_with_control_checks_says_python_cannot_read_it(tmp_path: Path):
+    # matches_control and extra_calls come from the JavaScript SDK's invariants.
+    for name, value in {
+        "workflow.json": {"schemaVersion": "workflow/1", "invariants": True},
+        "report.json": {"reports": [{"checks": [{"id": "x", "type": "matches_control"}]}]},
+        "calls.json": {"checks": [{"id": "y", "type": "extra_calls", "max": 3}]},
+    }.items():
+        (tmp_path / name).write_text(json.dumps(value), "utf-8")
+        result = cli("explain", name, cwd=tmp_path)
+        assert result.returncode == 2
+        assert result.stderr.strip() == (
+            "This file uses invariants (matches_control or extra_calls), which the Python "
+            "package does not read yet. Use the JavaScript CLI for it: npx tracedojo."
+        ), name

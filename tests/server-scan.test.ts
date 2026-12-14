@@ -221,7 +221,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     );
     const accepted = find(report.cases, 'echo', 'above maximum n');
     assert.equal(accepted.verdict, 'fail');
-    assert.match(accepted.reason, /^accepted bad input: /);
+    assert.equal(
+      accepted.reason,
+      'accepted bad input: the server returned a success result for the "above maximum n" input.',
+    );
     const hang = find(report.cases, 'stall', 'wrong type n');
     assert.equal(hang.verdict, 'fail');
     assert.match(hang.reason, /^hang: no reply within 300 ms/);
@@ -568,4 +571,50 @@ test('server scan and retry create the --out folder and never overwrite a saved 
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('after a crash takes an HTTP server down, later cases are inconclusive, not more crashes', async (t) => {
+  // TraceDojo did not start an HTTP server, so it cannot bring it back. On the
+  // 2026-07-28 spec there is no handshake to notice it is gone.
+  const { dir, file } = await scratch();
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const era of ['legacy', 'modern'] as const) {
+    const child = spawn(process.execPath, [servers[era], '--http', '0'], {
+      env: { ...process.env, STATE_FILE: file, BUGGY: '1' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    t.after(() => child.kill());
+    const url = await new Promise<string>((done, fail) => {
+      let text = '';
+      child.stdout!.on('data', (chunk: Buffer) => {
+        text += chunk.toString();
+        const match = /listening (http:\S+)/.exec(text);
+        if (match) done(match[1]!);
+      });
+      child.once('exit', () => fail(new Error('fixture exited')));
+    });
+    const report = await scanServer(
+      parseServerConfig({ schemaVersion: 'server/1', id: 'payments', server: { url }, timeoutMs: 3000 }),
+    );
+    const crashes = report.cases.filter((c) => /^crash: /.test(c.reason));
+    assert.equal(crashes.length, 1, `${era}: ${crashes.map((c) => c.case).join('; ')}`);
+    const after = report.cases.slice(report.cases.indexOf(crashes[0]!) + 1);
+    assert.ok(after.length > 0);
+    for (const c of after) {
+      assert.equal(c.verdict, 'inconclusive', `${era} ${c.tool} ${c.case}: ${c.reason}`);
+      assert.match(c.reason, /TraceDojo did not start this server, so start it again and rerun/);
+    }
+  }
+});
+
+test('the scan output says a repeated reason once', async () => {
+  const { formatServerReport } = await import('../packages/sdk/src/server/report.js');
+  // lax refuses the base input, so every lookup case has the same reason.
+  const report = await scanServer(laxConfig());
+  const text = formatServerReport(report);
+  assert.equal(text.match(/could not build a valid input/g)?.length, 1, text);
+  assert.ok(text.includes('  Same reason as the case above.'), text);
+  // The saved report still carries the reason on every case.
+  for (const c of report.cases.filter((c) => c.tool === 'lookup'))
+    assert.match(c.reason, /^could not build a valid input/);
 });

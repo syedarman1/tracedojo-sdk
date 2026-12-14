@@ -24,6 +24,8 @@ export interface CompareRule {
   ignore?: string[];
   /** Paths compared in full, on top of the default. `*` matches any key or index. */
   compare?: string[];
+  /** Count a refused retry that left exactly one write as a pass. */
+  refusedIsDuplicate?: boolean;
 }
 
 export interface Difference {
@@ -188,6 +190,38 @@ export function compareStates(
   const counts = (d: Difference) => Number(d.kind === 'length' || d.kind === 'size');
   differences.sort((p, q) => counts(q) - counts(p));
   return { checked, differences };
+}
+
+/**
+ * Text the retry itself changed: string values present on only one side of
+ * the state just before the retry and the state after it, in the same run. The default
+ * comparison leaves strings out, so a retry that only rewrote text would
+ * otherwise look like one call. `ignore` and `compare` paths are left out.
+ */
+export function textChanged(before: Json, after: Json, rule: CompareRule): string[] {
+  const skip = [...(rule.ignore ?? []), ...(rule.compare ?? [])].map(parsePointer);
+  const strings = (state: Json) => {
+    const found: [string, string][] = [];
+    const walk = (value: Json, path: string[]) => {
+      if (skip.some((pattern) => matches(pattern, path))) return;
+      if (typeof value === 'string') found.push([toPointer(path), value]);
+      else if (Array.isArray(value)) value.forEach((item, i) => walk(item, [...path, String(i)]));
+      else if (isObject(value)) for (const [key, item] of Object.entries(value)) walk(item, [...path, key]);
+    };
+    walk(state, []);
+    return found;
+  };
+  // Match by value, not by path: a probe may key the same rows by fresh IDs every time.
+  const left = new Map<string, string[]>();
+  for (const [pointer, value] of strings(before)) left.set(value, [...(left.get(value) ?? []), pointer]);
+  const changed: string[] = [];
+  for (const [pointer, value] of strings(after)) {
+    const same = left.get(value);
+    if (same?.length) same.pop();
+    else changed.push(pointer);
+  }
+  for (const pointers of left.values()) changed.push(...pointers);
+  return [...new Set(changed)].sort();
 }
 
 const items = (n: number) => `${n} item${n === 1 ? '' : 's'}`;
@@ -476,11 +510,24 @@ export async function runRetryCheck(
         }
         const { checked, differences } = compareStates(once, after, rule);
         // A refused retry that wrote nothing looks like one call, but proves nothing.
-        if (!differences.length && !succeeded(retry)) {
+        const refused = !succeeded(retry);
+        if (!differences.length && refused && !rule.refusedIsDuplicate) {
           report.cases.push({
             ...base,
             verdict: 'inconclusive',
-            reason: `After ${run.label} the retry was refused: ${describe(retry)}. A refused retry cannot show whether a retried ${tool} applies once.`,
+            reason: `After ${run.label} the retry was refused: ${describe(retry)}. A refused retry cannot show whether a retried ${tool} applies once. If this refusal is how your server answers a duplicate, set "refusedIsDuplicate": true for ${tool}.`,
+            ...evidence,
+          });
+          return;
+        }
+        // Strings are not compared, so a retry that only rewrote text looks like one call.
+        const text = differences.length ? [] : textChanged(seen.state, after, rule);
+        if (text.length) {
+          const more = text.length > 3 ? ` and ${text.length - 3} more` : '';
+          report.cases.push({
+            ...base,
+            verdict: 'inconclusive',
+            reason: `After ${run.label} the retry changed text at ${text.slice(0, 3).join(', ')}${more}, which the default comparison leaves out. Add ${text.length === 1 ? 'it' : 'them'} to compare to check ${text.length === 1 ? 'it' : 'them'}, or to ignore if ${text.length === 1 ? 'it changes' : 'they change'} on every call.`,
             ...evidence,
           });
           return;
@@ -492,7 +539,15 @@ export async function runRetryCheck(
           : {
               ...base,
               verdict: 'pass',
-              reason: `${sameSentence(effect.differences[0]!, run.label)} All ${checked} values checked matched (${what}${ignored}).`,
+              reason: `${sameSentence(effect.differences[0]!, run.label)} ${
+                checked
+                  ? `All ${checked} values checked matched (${what}${ignored}).`
+                  : `The state had no ${what} to check${ignored}; its keys matched and the retry changed no text.`
+              }${
+                refused
+                  ? ` The retry was refused (${describe(retry)}), which refusedIsDuplicate counts as the server's answer to a duplicate.`
+                  : ''
+              }`,
               ...evidence,
             };
         report.cases.push(caseResult);
