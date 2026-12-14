@@ -270,10 +270,27 @@ export async function runRetryCheck(
       boundedJson(parsed, 100000);
       return parsed;
     };
-    /** A fresh server (stdio) or connection (HTTP) on a freshly reset state. */
+    /**
+     * A fresh server (stdio) or connection (HTTP) on a freshly reset state. The
+     * old server stops first, so nothing it writes on shutdown survives the reset.
+     */
     const fresh = async () => {
+      await client.close({ graceMs: 0 });
       await runCommand(state.reset!, stateDir, stateEnv);
-      await client.reconnect();
+      await client.open();
+    };
+    /**
+     * Probe until the state differs from the reset state, for up to the
+     * timeout: a dropped call may still be running on the server.
+     */
+    const landed = async (reset: Json, rule: CompareRule) => {
+      const deadline = Date.now() + config.timeoutMs;
+      for (;;) {
+        const now = await probe();
+        if (compareStates(reset, now, rule).differences.length) return { state: now, landed: true };
+        if (Date.now() >= deadline) return { state: now, landed: false };
+        await new Promise((done) => setTimeout(done, 100));
+      }
     };
 
     for (const [tool, rule] of tools) {
@@ -313,33 +330,50 @@ export async function runRetryCheck(
 
       for (const run of runs) {
         await fresh();
-        let lost: Outcome;
-        if (run.case === 'lost reply') {
-          lost = await client.callTool(tool, args, { dropReply: true });
-        } else {
-          const pending = client.callTool(tool, args);
-          // Close right after sending; close lets the server finish for up to the timeout.
-          await client.close({ graceMs: config.timeoutMs });
-          lost = await pending;
-          await client.open();
-        }
+        const reset = await probe();
+        // lost reply: the server answers and the reply is thrown away.
+        // dropped connection: the connection is cut once the request is written.
+        const first =
+          run.case === 'lost reply'
+            ? await client.callTool(tool, args, { dropReply: true })
+            : await client.callToolThenDrop(tool, args, { waitMs: config.timeoutMs });
         const base = { check: 'retry' as const, tool, case: run.case };
-        if (!['lost', 'reply', 'closed'].includes(lost.kind)) {
+        const firstEvidence = { firstReply: replyOf(first), stateReset: reset };
+        const firstOk =
+          first.kind === 'closed' ||
+          (first.kind === 'lost' && isObject(first.message.result) && first.message.result.isError !== true);
+        if (!firstOk) {
           report.cases.push({
             ...base,
             verdict: 'inconclusive',
-            reason: `The first call before the retry did not go through (${describe(lost)}), so the retry proves nothing.`,
-            sent: lost.sent as Json,
-            reply: replyOf(lost),
+            reason: `The first call before the retry did not go through (${describe(first)}), so the retry proves nothing.`,
+            sent: first.sent as Json,
+            reply: replyOf(first),
+            ...firstEvidence,
           });
           continue;
         }
+        const seen = await landed(reset, rule);
+        if (!seen.landed) {
+          report.cases.push({
+            ...base,
+            verdict: 'inconclusive',
+            reason: `After ${run.label} the first call never showed in the state probe (waited ${config.timeoutMs} ms), so a retry would only be a first call. This run cannot tell whether a retried ${tool} applies once.`,
+            sent: first.sent as Json,
+            ...firstEvidence,
+            stateBeforeRetry: seen.state,
+          });
+          continue;
+        }
+        if (first.kind === 'closed') await client.open();
         const retry = await client.callTool(tool, args);
         const after = await probe();
         const evidence = {
           sent: retry.sent as Json,
           reply: replyOf(retry),
+          ...firstEvidence,
           stateBefore: once,
+          stateBeforeRetry: seen.state,
           stateAfter: after,
         };
         if (retry.kind !== 'reply') {

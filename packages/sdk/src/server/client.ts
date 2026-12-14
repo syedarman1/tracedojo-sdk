@@ -276,8 +276,12 @@ export class McpClient {
     options: RequestOptions = {},
     version: string | undefined = this.era === 'modern' ? this.protocolVersion : undefined,
   ): Promise<Outcome> {
+    return this.#exchange(this.#build(method, params, version), options);
+  }
+
+  #build(method: string, params: { [key: string]: Json }, version: string | undefined): Message {
     const meta = isObject(params._meta) ? params._meta : {};
-    const sent: Message = {
+    return {
       jsonrpc: '2.0',
       id: this.#nextId++,
       method,
@@ -293,7 +297,59 @@ export class McpClient {
           }
         : params,
     };
-    return this.#exchange(sent, options);
+  }
+
+  /**
+   * Call a tool, then cut the connection as soon as the request is written,
+   * without waiting for the reply. Settles as "closed"; a later reply is never
+   * read. The client is closed afterwards: call open() to go on.
+   *
+   * stdio: the request line is flushed into the server's stdin and stdin is
+   * then closed, so the server reads the whole request and then end of input,
+   * as when a client goes away. The server gets up to waitMs to exit before it
+   * is stopped. HTTP: the socket is closed once the request body is handed to
+   * the operating system, without ending the session.
+   */
+  async callToolThenDrop(
+    name: string,
+    args: Json,
+    { waitMs = this.timeoutMs }: { waitMs?: number } = {},
+  ): Promise<Outcome> {
+    const sent = this.#build(
+      'tools/call',
+      { name, arguments: args },
+      this.era === 'modern' ? this.protocolVersion : undefined,
+    );
+    const channel = this.#channel;
+    if (this.#dead || !channel)
+      return this.#dead === 'closed' || !channel
+        ? { kind: 'closed', sent }
+        : { kind: 'crash', sent, detail: this.#dead! };
+    // Whatever the server answers from here on is never read.
+    channel.onMessage = () => undefined;
+    this.#closing = true;
+    this.#dead = 'closed';
+    const child = this.#child;
+    if (child?.stdin) {
+      const stdin = child.stdin;
+      await new Promise<void>((done) => {
+        stdin.once('error', () => done());
+        stdin.write(`${JSON.stringify(sent)}\n`, () => done());
+      });
+      stdin.end();
+      if (!this.#exitedProcess(child))
+        await new Promise<void>((done) => {
+          const timer = setTimeout(done, waitMs);
+          child.once('exit', () => {
+            clearTimeout(timer);
+            done();
+          });
+        });
+    } else if (channel instanceof HttpChannel) {
+      await channel.sendThenDrop(sent);
+    }
+    await this.close({ graceMs: 0, endSession: false });
+    return { kind: 'closed', sent };
   }
 
   callTool(
@@ -332,7 +388,10 @@ export class McpClient {
    * Close the connection. In-flight requests get up to graceMs to finish;
    * the rest settle as "closed". A stdio server is then stopped.
    */
-  async close({ graceMs = 1000 }: { graceMs?: number } = {}): Promise<void> {
+  async close({
+    graceMs = 1000,
+    endSession = true,
+  }: { graceMs?: number; endSession?: boolean } = {}): Promise<void> {
     if (this.#pending.size && !this.#dead)
       await new Promise<void>((done) => {
         const started = Date.now();
@@ -345,7 +404,9 @@ export class McpClient {
       });
     this.#closing = true;
     const child = this.#child;
-    this.#channel?.close();
+    const channel = this.#channel;
+    if (channel instanceof HttpChannel) channel.close({ endSession });
+    else channel?.close();
     if (child && child.exitCode === null && child.signalCode === null)
       await new Promise<void>((done) => {
         const timer = setTimeout(() => {

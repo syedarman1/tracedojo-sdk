@@ -17,8 +17,20 @@ export interface ServerCase {
   reason: string;
   sent?: Json;
   reply?: Json;
+  /**
+   * The probe before and after what the case tested. For a scan case: right
+   * before and after the call. For a retry run: stateBefore is the state after
+   * exactly one call from the reset state, the one-call state the run is
+   * compared with; stateAfter is the state after the lost first call and the retry.
+   */
   stateBefore?: Json;
   stateAfter?: Json;
+  /** Retry runs: the probe right after state.reset, before any call. */
+  stateReset?: Json;
+  /** Retry runs: the probe after the first call was lost, before the retry. */
+  stateBeforeRetry?: Json;
+  /** Retry runs: what came back for the first call, including a reply that was thrown away. */
+  firstReply?: Json;
 }
 
 export interface ServerReport {

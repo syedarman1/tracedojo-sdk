@@ -2,6 +2,8 @@
 // Copyright 2026 Syed Arman
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import type { Readable, Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import type { Json } from '../schema.js';
@@ -228,11 +230,34 @@ export class HttpChannel implements Channel {
       }
     })();
   }
-  close() {
+  /**
+   * Send a request and close its socket as soon as the body is handed to the
+   * operating system, without reading the response: a client that went away
+   * mid-call. Resolves once the socket is closed.
+   */
+  sendThenDrop(message: Message): Promise<void> {
+    const body = JSON.stringify(message);
+    const url = new URL(this.url);
+    const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
+    return new Promise<void>((done) => {
+      const request = send(url, {
+        method: 'POST',
+        headers: { ...this.#headers(message), 'content-length': String(Buffer.byteLength(body)) },
+      });
+      request.once('error', () => done());
+      request.once('response', (response) => response.destroy());
+      request.end(body, () => {
+        request.destroy();
+        done();
+      });
+    });
+  }
+  /** Stop sending. endSession false leaves a legacy session open, as a dropped connection would. */
+  close({ endSession = true }: { endSession?: boolean } = {}) {
     if (this.#closed) return;
     this.#closed = true;
     this.#controller.abort();
-    if (this.#session)
+    if (this.#session && endSession)
       void fetch(this.url, { method: 'DELETE', headers: this.#headers() }).catch(
         () => undefined,
       );

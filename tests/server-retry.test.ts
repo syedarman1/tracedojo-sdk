@@ -31,8 +31,9 @@ async function startHttp(
   t: { after(fn: () => void): void },
   script: string,
   env: Record<string, string>,
+  args: string[] = [],
 ) {
-  const child = spawn(process.execPath, [script, '--http', '0'], {
+  const child = spawn(process.execPath, [script, ...args, '--http', '0'], {
     env: { ...process.env, ...env },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -288,4 +289,85 @@ test('tracedojo server demo shows the double charge, then the fix, in under 10 s
   assert.ok(fixedAt > buggyAt, out);
   assert.match(out, /FAIL/);
   assert.match(out, /2 passed, 0 failed/);
+});
+
+const slowReply = join(fixtures, 'slow-reply.mjs');
+type Evidence = { firstReply?: { [key: string]: unknown }; stateReset?: { charges: unknown[] }; stateBeforeRetry?: { charges: unknown[] } };
+
+for (const era of ['legacy', 'modern'] as const)
+  for (const mode of ['stdio', 'http'] as const)
+    test(`a dropped connection on the ${era} fixture over ${mode} closes before the reply comes`, async (t) => {
+      const { dir, file } = await scratch(t);
+      // The charge is written at once; its reply leaves 2 s later.
+      const env = { STATE_FILE: file, REPLY_DELAY_MS: '2000' };
+      const server =
+        mode === 'stdio'
+          ? { command: [process.execPath, slowReply, servers[era]], env }
+          : { url: await startHttp(t, slowReply, env, [servers[era]]) };
+      const input = config(file, server);
+      input.timeoutMs = 5000;
+      const report = await runRetryCheck(input, { baseDir: dir });
+      const dropped = byCase(report)['dropped connection']! as ServerReport['cases'][number] & Evidence;
+      assert.equal(dropped.verdict, 'pass', dropped.reason);
+      // The client cut the connection before the reply: it holds no reply to the first call.
+      assert.deepEqual(Object.keys(dropped.firstReply ?? {}), ['closed']);
+      // The first call landed before the retry, and the reset state is in the report.
+      assert.equal(dropped.stateReset?.charges.length, 0);
+      assert.equal(dropped.stateBeforeRetry?.charges.length, 1);
+      // A lost reply keeps the reply that was thrown away.
+      const lost = byCase(report)['lost reply']! as ServerReport['cases'][number] & Evidence;
+      assert.ok(lost.firstReply && 'result' in lost.firstReply, JSON.stringify(lost.firstReply));
+    });
+
+test('a dropped call that never lands is inconclusive, never a pass', async (t) => {
+  const { dir, file } = await scratch(t);
+  // A stdio server that applies a charge 300 ms after it reads it, and drops
+  // pending work when its input ends, as a server that honours cancellation does.
+  const script = join(dir, 'cancelling.mjs');
+  await writeFile(
+    script,
+    `import { readFileSync, writeFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+const file = process.env.STATE_FILE;
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+const tools = [{ name: 'charge', inputSchema: { type: 'object' } }];
+process.stdin.on('end', () => process.exit(0));
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  if (method === 'initialize') return send({ jsonrpc: '2.0', id, result: { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'cancelling' } } });
+  if (method === 'tools/list') return send({ jsonrpc: '2.0', id, result: { tools } });
+  if (method === 'tools/call') return setTimeout(() => {
+    const state = JSON.parse(readFileSync(file, 'utf8'));
+    if (!state.charges.some((c) => c.idempotencyKey === params.arguments.idempotencyKey))
+      state.charges.push({ id: 'ch_' + (state.charges.length + 1), ...params.arguments });
+    writeFileSync(file, JSON.stringify(state));
+    send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'ok' }] } });
+  }, 300);
+  send({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found' } });
+});
+`,
+  );
+  const input = config(file, { command: [process.execPath, script], env: { STATE_FILE: file } });
+  input.timeoutMs = 1000;
+  const report = await runRetryCheck(input, { baseDir: dir });
+  const cases = byCase(report);
+  assert.equal(cases['lost reply']!.verdict, 'pass', cases['lost reply']!.reason);
+  assert.equal(cases['dropped connection']!.verdict, 'inconclusive');
+  assert.match(cases['dropped connection']!.reason, /never showed in the state probe/);
+});
+
+test('each retry run starts from the reset state, after the old server has stopped', async (t) => {
+  const { dir, file } = await scratch(t);
+  const server = {
+    command: [process.execPath, join(fixtures, 'dirty-exit.mjs'), servers.legacy],
+    env: { STATE_FILE: file },
+  };
+  const report = await runRetryCheck(config(file, server), { baseDir: dir });
+  // The dropped-connection run stops the server mid-run, so its stale write lands there; only the lost reply run is clean.
+  assert.equal(byCase(report)['lost reply']!.verdict, 'pass', byCase(report)['lost reply']!.reason);
+  for (const c of report.cases) {
+    // The one-call state holds only the one charge, not the old server's stale one.
+    assert.equal((c.stateBefore as { charges: unknown[] }).charges.length, 1, JSON.stringify(c.stateBefore));
+  }
 });
