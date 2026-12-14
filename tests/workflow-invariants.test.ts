@@ -309,3 +309,86 @@ test('the proxy evaluates invariants against its own control', async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('the test and proxy commands print the detail sentence for control checks', async () => {
+  const { execFile } = await import('node:child_process');
+  const { writeFile } = await import('node:fs/promises');
+  const cli = resolve('packages/sdk/dist/cli.js');
+  const fixtures = resolve('tests/fixtures/proxy');
+  const run = (args: string[]) =>
+    new Promise<string>((done) =>
+      execFile(process.execPath, [cli, ...args], (_error, stdout, stderr) => done(stdout + stderr)),
+    );
+  const dir = await mkdtemp(join(tmpdir(), 'dojo-invariants-cli-'));
+  try {
+    // A note agent with no idempotency key: a retry after a timeout writes twice,
+    // and retries against an outage never end.
+    await writeFile(
+      join(dir, 'adapter.mjs'),
+      `export const tools = {
+  save_note: { kind: 'write', execute: (args, state) => { state.notes.push(args); state.balance -= 10; return { ok: true, data: {} }; } },
+};
+export const createAgent = () => ({ id: 'notes-agent', version: '1', async run({ call }) {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const saved = await call('save_note', { text: 'hello', key: 'try-' + attempt });
+    if (typeof saved !== 'string' && saved.ok) return { status: 'completed', message: 'Saved.' };
+  }
+  return { status: 'blocked', message: 'Could not save.' };
+} });
+`,
+    );
+    await writeFile(
+      join(dir, 'workflow.json'),
+      JSON.stringify(
+        workflow({
+          scenarios: [
+            { id: 'timeout', title: 'Write times out after committing', fault: { type: 'timeout_after', tool: 'save_note' } },
+            { id: 'down', title: 'Down', fault: { type: 'unavailable', tool: 'save_note', repeat: 5 } },
+          ],
+          limits: { maxToolCalls: 20, maxRepeatedCalls: 10, timeoutMs: 120000 },
+        }),
+      ),
+    );
+    const tested = await run([
+      'test', '--config', join(dir, 'workflow.json'), '--adapter', join(dir, 'adapter.mjs'), '--out', join(dir, 'test.json'),
+    ]);
+    assert.match(
+      tested,
+      /Final state matches the no-fault control: The final state differs from the no-fault control: \/balance is 70, the control had 80; \/notes has 2 items, the control had 1\./,
+    );
+    assert.match(tested, /The agent made 6 tool calls; the no-fault control made 1, and at most 3 more are allowed \(4\)\./);
+    assert.doesNotMatch(tested, /expected \{/);
+
+    const stateFile = join(dir, 'state.json');
+    await writeFile(
+      join(dir, 'proxy.json'),
+      JSON.stringify({
+        schemaVersion: 'proxy/1',
+        id: 'booking-invariants',
+        title: 'Book one slot',
+        task: 'Book slot_42 for customer_7.',
+        agent: {
+          id: 'scripted-agent',
+          version: '1',
+          command: [process.execPath, join(fixtures, 'agent.mjs')],
+          env: { TRACEDOJO_CLI: cli, MODEL: 'none', STABLE_KEY: '0' },
+        },
+        servers: { booking: { command: [process.execPath, join(fixtures, 'booking-server.mjs')], env: { STATE_FILE: stateFile } } },
+        tools: { reserve_slot: 'write', list_bookings: 'read' },
+        state: {
+          reset: [process.execPath, join(fixtures, 'state.mjs'), 'reset'],
+          probe: [process.execPath, join(fixtures, 'state.mjs'), 'dump'],
+          env: { STATE_FILE: stateFile },
+        },
+        invariants: true,
+        scenarios: [{ id: 'timeout', title: 'Timeout after commit', fault: { type: 'timeout_after', tool: 'reserve_slot' } }],
+        limits: { timeoutMs: 20000 },
+      }),
+    );
+    const proxied = await run(['proxy', '--config', join(dir, 'proxy.json'), '--out', join(dir, 'proxy-report.json'), '--port', '0']);
+    assert.match(proxied, /The final state differs from the no-fault control: .*\/bookings has 2 items, the control had 1/);
+    assert.doesNotMatch(proxied, /expected \{/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

@@ -44,7 +44,7 @@ import {
   withScriptedModel,
 } from "./model/server.js";
 import { explainFailures } from "./mcp/explain.js";
-import { failureLine } from "./failure-line.js";
+import { failureLine as lineFor } from "./failure-line.js";
 import { connectStdio, DEFAULT_PROXY_PORT, runProxy } from "./proxy/run.js";
 import { runServerCli } from "./server/cli.js";
 import {
@@ -601,7 +601,7 @@ async function main() {
     return;
   }
   let workflow: Workflow | undefined;
-  let proxyConfig: unknown;
+  let proxyConfig: ReturnType<typeof parseProxyConfig> | undefined;
   const trials = Number(values.trials ?? 1);
   if (command === "proxy") {
     if (values.commit !== undefined) commitShaSchema.parse(values.commit);
@@ -680,7 +680,7 @@ async function main() {
       await output.writeFile(JSON.stringify(batch, null, 2) + "\n");
       saved = true;
       if (summaryOutput) await summaryOutput.writeFile(workflowSummary(batch));
-      printBatch(batch, destination);
+      printBatch(batch, destination, detailChecks(proxyConfig!.checks));
       process.exitCode = workflowExitCode(batch);
       return;
     }
@@ -717,7 +717,7 @@ async function main() {
     await output.writeFile(JSON.stringify(batch, null, 2) + "\n");
     saved = true;
     if (summaryOutput) await summaryOutput.writeFile(workflowSummary(batch));
-    printBatch(batch, destination);
+    printBatch(batch, destination, detailChecks(workflow!.checks));
     process.exitCode = workflowExitCode(batch);
   } finally {
     process.removeListener("SIGINT", cancel);
@@ -748,8 +748,23 @@ function existingOutput(path: string | undefined) {
   return `${name} already exists, and TraceDojo never overwrites a saved report. Pass a new --out path, or delete the old file and run again.`;
 }
 
+/** Ids of checks whose failure prints its detail sentence, not expected and observed JSON. */
+function detailChecks(checks: readonly { id: string; type: string }[]): Set<string> {
+  return new Set(
+    checks
+      .filter((check) => check.type === "matches_control" || check.type === "extra_calls")
+      .map((check) => check.id),
+  );
+}
+
 /** Prints each trial with the checks that failed, starting with the control. */
-function printBatch(batch: WorkflowBatch, destination: string) {
+function printBatch(
+  batch: WorkflowBatch,
+  destination: string,
+  detailIds: Set<string> = new Set(),
+) {
+  const failureLine = (check: WorkflowReport["assertions"][number]) =>
+    lineFor(check, { preferDetail: detailIds.has(check.id) });
   if (usedScriptedModel(batch)) console.log(SCRIPTED_MODEL_LABEL);
   for (const [i, run] of (batch.failedControls ?? []).entries()) {
     console.log(`Control attempt ${i + 1}: ${run.status}`);
@@ -869,7 +884,7 @@ async function replay(
     await output.writeFile(JSON.stringify(batch, null, 2) + "\n");
     saved = true;
     if (summaryOutput) await summaryOutput.writeFile(workflowSummary(batch));
-    printBatch(batch, destination);
+    printBatch(batch, destination, detailChecks(workflow.checks));
     if (batch.baseline.status !== "passed")
       console.log(
         "Playback stops at a recorded error, a missing output, or calls with the same inputs and different results. Rerun with --dojo DIR and implement those tools in its adapter.mjs.",
