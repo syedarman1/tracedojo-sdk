@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { connectServer, type McpClient } from '../packages/sdk/src/server/client.js';
+import { headerParams, paramHeaders } from '../packages/sdk/src/proxy/mcp.js';
 
 const fixtures = resolve('tests/fixtures/server');
 const servers = {
@@ -215,4 +216,82 @@ test('a failed handshake stops the server process it started', async (t) => {
   );
   const pid = Number(await readFile(pidFile, 'utf8'));
   assert.equal(alive(pid), false, 'the silent server is still running');
+});
+
+test('headerParams reads x-mcp-header paths and rejects invalid annotations', () => {
+  assert.deepEqual(
+    headerParams({
+      type: 'object',
+      properties: {
+        region: { type: 'string', 'x-mcp-header': 'Region' },
+        options: { type: 'object', properties: { shard: { type: 'integer', 'x-mcp-header': 'Shard' } } },
+        query: { type: 'string' },
+      },
+    }),
+    { params: [{ header: 'Region', path: ['region'] }, { header: 'Shard', path: ['options', 'shard'] }] },
+  );
+  const invalid = (schema: object) => {
+    const parsed = headerParams(schema as never);
+    assert.ok('error' in parsed, JSON.stringify(schema));
+  };
+  invalid({ properties: { a: { type: 'number', 'x-mcp-header': 'A' } } });
+  invalid({ properties: { a: { type: 'string', 'x-mcp-header': 'Bad Name' } } });
+  invalid({ properties: { a: { type: 'string', 'x-mcp-header': '' } } });
+  invalid({ properties: { a: { type: 'string', 'x-mcp-header': 'X' }, b: { type: 'string', 'x-mcp-header': 'x' } } });
+  invalid({ properties: { list: { type: 'array', items: { type: 'string', 'x-mcp-header': 'Item' } } } });
+  invalid({ oneOf: [{ properties: { a: { type: 'string', 'x-mcp-header': 'A' } } }] });
+
+  assert.deepEqual(
+    paramHeaders({ properties: { region: { type: 'string', 'x-mcp-header': 'Region' }, n: { type: 'integer', 'x-mcp-header': 'N' }, on: { type: 'boolean', 'x-mcp-header': 'On' }, gone: { type: 'string', 'x-mcp-header': 'Gone' } } }, { region: 'Hello, 世界', n: -7, on: false, gone: null }),
+    { 'mcp-param-region': '=?base64?SGVsbG8sIOS4lueVjA==?=', 'mcp-param-n': '-7', 'mcp-param-on': 'false' },
+  );
+});
+
+test('over HTTP the client mirrors x-mcp-header arguments into Mcp-Param headers and drops invalid tools', async (t) => {
+  const { dir, file } = await scratch();
+  const { child, url } = await startHttp(servers.modern, { STATE_FILE: file });
+  const client = await connectServer({ url }, { timeoutMs: 5000 });
+  t.after(async () => {
+    await client.close();
+    child.kill();
+    await rm(dir, { recursive: true, force: true });
+  });
+  // Without listing tools first: the client looks the schema up itself.
+  const first = await client.callTool('charge', charge('k1'));
+  assert.ok(first.kind === 'reply' && 'result' in first.message, JSON.stringify(first));
+  const nonAscii = await client.callTool('charge', { ...charge('k2'), customerId: 'cus_ü' });
+  assert.ok(nonAscii.kind === 'reply' && 'result' in nonAscii.message, JSON.stringify(nonAscii));
+  assert.equal(probe(file).charges.length, 2);
+});
+
+test('the client leaves out a tool whose x-mcp-header is invalid and says why', async (t) => {
+  const { createServer } = await import('node:http');
+  const server = createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => (body += chunk));
+    request.on('end', () => {
+      const { id, method } = JSON.parse(body);
+      const result =
+        method === 'server/discover'
+          ? { supportedVersions: ['2026-07-28'], capabilities: { tools: {} } }
+          : {
+              tools: [
+                { name: 'good', inputSchema: { type: 'object', properties: { a: { type: 'string', 'x-mcp-header': 'A' } } } },
+                { name: 'bad', inputSchema: { type: 'object', properties: { a: { type: 'number', 'x-mcp-header': 'A' } } } },
+              ],
+            };
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ jsonrpc: '2.0', id, result: { resultType: 'complete', ...result } }));
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const client = await connectServer({ url: `http://127.0.0.1:${(server.address() as { port: number }).port}/mcp` });
+  t.after(async () => {
+    await client.close();
+    server.close();
+  });
+  assert.deepEqual((await client.listTools()).map((tool) => tool.name), ['good']);
+  assert.equal(client.rejectedTools.length, 1);
+  assert.equal(client.rejectedTools[0]!.tool, 'bad');
+  assert.match(client.rejectedTools[0]!.reason, /x-mcp-header/);
 });

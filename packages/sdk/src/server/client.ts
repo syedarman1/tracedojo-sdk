@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import type { Json } from '../schema.js';
 import type { ProxyServer } from '../proxy/config.js';
 import {
+  headerParams,
   HttpChannel,
   PROTOCOL_VERSION_META,
   spawnStdio,
@@ -90,6 +91,11 @@ export class McpClient {
   serverInfo: Json | undefined;
   capabilities: Json | undefined;
   readonly timeoutMs: number;
+  /**
+   * Tools the last listTools() left out over 2026-07-28 HTTP because an
+   * x-mcp-header annotation was invalid, as the spec requires.
+   */
+  rejectedTools: { tool: string; reason: string }[] = [];
   #channel: Channel | undefined;
   #child: ChildProcess | undefined;
   #pending = new Map<number, Pending>();
@@ -369,6 +375,8 @@ export class McpClient {
   /** Every tool, following pagination. Throws if the server does not list them. */
   async listTools(): Promise<Tool[]> {
     const tools: Tool[] = [];
+    this.rejectedTools = [];
+    const checkHeaders = this.era === 'modern' && !('command' in this.spec);
     let cursor: Json | undefined;
     for (let page = 0; page < 100; page++) {
       const outcome = await this.request(
@@ -381,9 +389,12 @@ export class McpClient {
           : undefined;
       if (!result || !Array.isArray(result.tools))
         throw new Error(`tools/list failed: ${describe(outcome)}`);
-      for (const tool of result.tools)
-        if (isObject(tool) && typeof tool.name === 'string')
-          tools.push(tool as Tool);
+      for (const tool of result.tools) {
+        if (!isObject(tool) || typeof tool.name !== 'string') continue;
+        const parsed = checkHeaders ? headerParams(tool.inputSchema) : undefined;
+        if (parsed && 'error' in parsed) this.rejectedTools.push({ tool: tool.name, reason: parsed.error });
+        else tools.push(tool as Tool);
+      }
       cursor = result.nextCursor;
       if (typeof cursor !== 'string' || !cursor) return tools;
     }

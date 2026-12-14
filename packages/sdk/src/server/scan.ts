@@ -373,6 +373,8 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
 
   try {
     const tools = await client.listTools();
+    for (const { tool, reason } of client.rejectedTools)
+      skipped.push({ tool, reason: `invalid tool definition, left out as the spec requires: ${reason}` });
     for (const tool of [...tools].sort((a, b) => a.name.localeCompare(b.name))) {
       const kind = kindOf(config, tool);
       if (kind === 'write' && !config.allowWrites) {
@@ -420,10 +422,12 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
 /** Plain text for a scan: every case, then the tools left out and why. */
 export function formatScanReport(report: ScanReport): string {
   let text = formatServerReport(report);
-  if (report.skipped.length)
-    text += `Skipped write tools (set "allowWrites": true in a sandbox to scan them): ${report.skipped
+  const writes = report.skipped.filter((s) => s.reason.startsWith('write tool'));
+  if (writes.length)
+    text += `Skipped write tools (set "allowWrites": true in a sandbox to scan them): ${writes
       .map((s) => s.tool)
       .join(', ')}.\n`;
+  for (const s of report.skipped) if (!writes.includes(s)) text += `Skipped ${s.tool}: ${s.reason}.\n`;
   return text;
 }
 
