@@ -94,8 +94,14 @@ test('reports no longer claim every commit is hidden', () => {
   for (const m of mutations) assert.equal(m.detail, 'Committed in the simulated tool.');
 });
 
-test('all passing report says so', () => {
-  assert.match(explainFailures(fixed), /^All \d+ runs passed\.$/);
+test('all passing report names the control and shows each fault run', () => {
+  const text = explainFailures(fixed);
+  assert.match(text, /^All \d+ runs passed: 1 control and \d+ fault runs?\.\n/);
+  assert.match(text, /### [\w-]+, trial 1: passed\nFault: \w+ on \w+, triggered\./);
+  assert.match(text, /What the agent saw:/);
+  assert.match(text, /What changed:/);
+  assert.doesNotMatch(text, /Failed checks:/);
+  assert.doesNotMatch(text, /Fault: none \(control\)/);
 });
 
 test('unknown scenario throws', () => {

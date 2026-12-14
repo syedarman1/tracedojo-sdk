@@ -5,9 +5,9 @@ A booking succeeds. Its confirmation times out. Your agent retries—and books t
 TraceDojo reproduces that failure, shows what actually changed, and checks the fix.
 
 ```sh
-npx tracedojo@0.8.4 demo
-npx tracedojo@0.8.4 init
-npx tracedojo@0.8.4 test
+npx tracedojo@0.8.5 demo
+npx tracedojo@0.8.5 init
+npx tracedojo@0.8.5 test
 ```
 
 Use Node.js 22.23.1 or later. The demo is scripted and requires no model key.

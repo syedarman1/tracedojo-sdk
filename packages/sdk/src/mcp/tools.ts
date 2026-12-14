@@ -73,7 +73,7 @@ export const toolDefs: ToolDef[] = [
   {
     name: 'explain_failure',
     description:
-      'Explain the runs in a report that did not pass: the injected fault, the failed checks, what the agent saw, and what its tools actually changed.',
+      'Explain the runs in a report that did not pass: the injected fault, the failed checks, what the agent saw, and what its tools actually changed. If every run passed, it counts the controls and shows the same evidence for each fault run.',
     inputSchema: {
       type: 'object',
       properties: {

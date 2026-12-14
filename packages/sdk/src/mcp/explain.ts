@@ -69,9 +69,61 @@ function describeMutation(run: WorkflowReport, event: WorkflowEvent) {
     : `${text} ${clip(JSON.stringify(event.payload), 200)}`;
 }
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** The fault, failed checks (when any), what the agent saw, and what changed in one run. */
+function describeRun(run: WorkflowReport, n: number): string {
+  const lines = [`### ${run.scenario.id}, trial ${n}: ${run.status}`];
+  const fault = run.scenario.fault;
+  lines.push(
+    fault.type === 'none'
+      ? 'Fault: none (control).'
+      : `Fault: ${fault.type} on ${"tool" in fault ? fault.tool : "the model"}, ${run.fault.triggered ? 'triggered' : 'not triggered'}.`,
+  );
+  if (run.issue) lines.push(`Issue: ${run.issue}.`);
+  if (run.issue === 'model_unused') lines.push(MODEL_UNUSED);
+  if (run.status !== 'passed') {
+    lines.push('Failed checks:');
+    for (const check of run.assertions.filter((c) => !c.passed)) {
+      lines.push(`- ${check.label}: ${check.detail}`);
+      if (check.expected !== undefined)
+        lines.push(`  expected ${clip(JSON.stringify(check.expected))}`);
+      if (check.actual !== undefined)
+        lines.push(`  actual ${clip(JSON.stringify(check.actual))}`);
+    }
+  }
+  const faulted = run.events.filter((e) => e.kind === 'fault');
+  if (faulted.length) {
+    lines.push('Injected faults (the agent never sees these):');
+    for (const event of faulted.slice(0, MAX_EVENTS)) {
+      lines.push(`- fault${event.tool ? ` ${event.tool}` : ''}: ${describe(event)}`);
+      const hidden = hiddenResponse(run, event);
+      if (hidden)
+        lines.push(`  hidden from the agent: ${clip(JSON.stringify(hidden.payload), 200)}`);
+    }
+  }
+  lines.push('What the agent saw:');
+  for (const event of run.events
+    .filter(
+      (e) =>
+        e.visibility === 'agent' &&
+        (e.kind === 'tool_result' || e.kind === 'completion'),
+    )
+    .slice(0, MAX_EVENTS))
+    lines.push(`- ${event.kind}${event.tool ? ` ${event.tool}` : ''}: ${describe(event)}`);
+  lines.push('What changed:');
+  for (const event of run.events
+    .filter((e) => e.kind === 'mutation')
+    .slice(0, MAX_EVENTS))
+    lines.push(`- ${event.tool ?? 'state'}: ${describeMutation(run, event)}`);
+  return lines.join('\n');
+}
+
 /**
  * Markdown describing every run in a report batch that did not pass: the
  * fault, the failed checks, what the agent saw, and what the tools changed.
+ * When every run passed, it says how many were controls and shows the same
+ * evidence for each fault run.
  */
 export function explainFailures(batchInput: unknown, scenarioId?: string): string {
   const batch = workflowBatchSchema.parse(batchInput);
@@ -86,56 +138,26 @@ export function explainFailures(batchInput: unknown, scenarioId?: string): strin
   if (scenarioId && !scoped.length)
     throw new Error(`No runs for scenario ${scenarioId} in this report.`);
   const trial = new Map<string, number>();
-  const sections: string[] = [];
-  for (const run of scoped) {
+  const numbered = scoped.map((run) => {
     const n = (trial.get(run.scenario.id) ?? 0) + 1;
     trial.set(run.scenario.id, n);
-    if (run.status === 'passed') continue;
-    const lines = [`### ${run.scenario.id}, trial ${n}: ${run.status}`];
-    const fault = run.scenario.fault;
-    lines.push(
-      fault.type === 'none'
-        ? 'Fault: none (control).'
-        : `Fault: ${fault.type} on ${"tool" in fault ? fault.tool : "the model"}, ${run.fault.triggered ? 'triggered' : 'not triggered'}.`,
-    );
-    if (run.issue) lines.push(`Issue: ${run.issue}.`);
-    if (run.issue === 'model_unused') lines.push(MODEL_UNUSED);
-    lines.push('Failed checks:');
-    for (const check of run.assertions.filter((c) => !c.passed)) {
-      lines.push(`- ${check.label}: ${check.detail}`);
-      if (check.expected !== undefined)
-        lines.push(`  expected ${clip(JSON.stringify(check.expected))}`);
-      if (check.actual !== undefined)
-        lines.push(`  actual ${clip(JSON.stringify(check.actual))}`);
-    }
-    const faulted = run.events.filter((e) => e.kind === 'fault');
-    if (faulted.length) {
-      lines.push('Injected faults (the agent never sees these):');
-      for (const event of faulted.slice(0, MAX_EVENTS)) {
-        lines.push(`- fault${event.tool ? ` ${event.tool}` : ''}: ${describe(event)}`);
-        const hidden = hiddenResponse(run, event);
-        if (hidden)
-          lines.push(`  hidden from the agent: ${clip(JSON.stringify(hidden.payload), 200)}`);
-      }
-    }
-    lines.push('What the agent saw:');
-    for (const event of run.events
-      .filter(
-        (e) =>
-          e.visibility === 'agent' &&
-          (e.kind === 'tool_result' || e.kind === 'completion'),
-      )
-      .slice(0, MAX_EVENTS))
-      lines.push(`- ${event.kind}${event.tool ? ` ${event.tool}` : ''}: ${describe(event)}`);
-    lines.push('What changed:');
-    for (const event of run.events
-      .filter((e) => e.kind === 'mutation')
-      .slice(0, MAX_EVENTS))
-      lines.push(`- ${event.tool ?? 'state'}: ${describeMutation(run, event)}`);
-    sections.push(lines.join('\n'));
+    return { run, n };
+  });
+  const failing = numbered.filter(({ run }) => run.status !== 'passed');
+  let body: string;
+  if (failing.length) {
+    body = failing.map(({ run, n }) => describeRun(run, n)).join('\n\n');
+  } else {
+    const faultRuns = numbered.filter(({ run }) => run.scenario.fault.type !== 'none');
+    const controls = scoped.length - faultRuns.length;
+    const kinds = [
+      controls ? plural(controls, 'control') : '',
+      faultRuns.length ? plural(faultRuns.length, 'fault run') : '',
+    ].filter(Boolean);
+    body = [
+      `All ${scoped.length} runs passed: ${kinds.join(' and ')}.`,
+      ...faultRuns.map(({ run, n }) => describeRun(run, n)),
+    ].join('\n\n');
   }
-  const body = sections.length
-    ? sections.join('\n\n')
-    : `All ${scoped.length} runs passed.`;
   return usedScriptedModel(batch) ? `${SCRIPTED_MODEL_LABEL}\n\n${body}` : body;
 }

@@ -18,15 +18,15 @@ Use Node 22.23.1 or later (the repository itself pins 22.23.1).
 For a quick start in an empty directory:
 
 ```sh
-npx tracedojo@0.8.4 init
-npx tracedojo@0.8.4 test
-npx tracedojo@0.8.4 demo
+npx tracedojo@0.8.5 init
+npx tracedojo@0.8.5 test
+npx tracedojo@0.8.5 demo
 ```
 
 For reproducible CI, use an existing npm project or run `npm init -y` first:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.8.4
+npm install --save-dev --save-exact @tracedojo/sdk@0.8.5
 npx --no-install tracedojo init --ci
 npx --no-install tracedojo test --out .tracedojo/first-report.json
 ```
@@ -42,14 +42,16 @@ setup rolls back its new files and preserves existing files. Use `init` without
 existing workflow. `--out tests/dojo` chooses another starter directory; pass the
 matching `--config` and `--adapter` paths to `test`.
 
-To see a complete failure and fix immediately, run `npx tracedojo@0.8.4 demo`.
+To see a complete failure and fix immediately, run `npx tracedojo@0.8.5 demo`.
 It saves `before.json` and `after.json` in a new directory under `.tracedojo/`.
-The demo ends by printing an `npx tracedojo@0.8.4 explain` command for each
+The demo ends by printing an `npx tracedojo@0.8.5 explain` command for each
 report. `explain` reads a report in the terminal: which checks failed, with
 expected and actual values; the faults TraceDojo injected, which the agent never
 sees, with any real response a fault kept from the agent; what the agent saw; and
 what the tools actually changed, saying for each committed write whether the
-agent received its result. No account is needed. To browse them in a dashboard, import both in the
+agent received its result. On a report where every run passed, it says how many
+were controls (runs with no fault) and shows the same evidence for each fault run.
+No account is needed. To browse them in a dashboard, import both in the
 Workflows page: on tracedojo.com, sign in first (a new email creates a free account), then open a
 project's Workflows page. This scripted demo requires no model key or repository
 checkout.
@@ -65,15 +67,15 @@ flags and exit codes as the JavaScript CLI, and `--version`. `explain` prints th
 JavaScript `explain` for the same report. Its `init` creates the booking starter:
 
 ```sh
-pip install tracedojo==0.8.4
+pip install tracedojo==0.8.5
 tracedojo demo
 tracedojo explain .tracedojo/demo-<id>/before.json
 tracedojo init
 tracedojo test --config dojo/workflow.json --adapter dojo/adapter.py --out .tracedojo/first-report.json
 ```
 
-Without installing, `uvx` runs the same commands: `uvx tracedojo@0.8.4 demo`, then
-`uvx tracedojo@0.8.4 explain …`, `init`, and `test`. The CLI prints its follow-up
+Without installing, `uvx` runs the same commands: `uvx tracedojo@0.8.5 demo`, then
+`uvx tracedojo@0.8.5 explain …`, `init`, and `test`. The CLI prints its follow-up
 commands in that form when uvx started it.
 
 Python `init` has two starters, booking (the default) and `--template scripted-model`.
@@ -94,7 +96,7 @@ every fault trial. The failed attempts are saved in the batch's
 not reliably complete the task without faults. Five scenarios test lost confirmation, timeout
 before execution, service unavailability, malformed response, and revoked access.
 
-These commands use `npx tracedojo@0.8.4`, the same package as `init` above,
+These commands use `npx tracedojo@0.8.5`, the same package as `init` above,
 so every example on this page works right after the quick start. If you
 installed `@tracedojo/sdk` in the project, `npx --no-install tracedojo` runs
 that local copy instead (see Troubleshooting).
@@ -102,7 +104,7 @@ that local copy instead (see Troubleshooting).
 1. Run the starter and keep the passing report:
 
    ```sh
-   npx tracedojo@0.8.4 test --out .tracedojo/passing.json
+   npx tracedojo@0.8.5 test --out .tracedojo/passing.json
    ```
 
    Expect a passing control and five passing fault trials. The command exits 0.
@@ -111,7 +113,7 @@ that local copy instead (see Troubleshooting).
 3. Run the suite again into a new file:
 
    ```sh
-   npx tracedojo@0.8.4 test --out .tracedojo/broken.json
+   npx tracedojo@0.8.5 test --out .tracedojo/broken.json
    ```
 
    It exits 1. Two scenarios fail, and each leaves two bookings: lost confirmation
@@ -126,8 +128,8 @@ that local copy instead (see Troubleshooting).
    fixed one. The workflow conditions match, so the comparison is valid:
 
    ```sh
-   npx tracedojo@0.8.4 test --out .tracedojo/fixed.json
-   npx tracedojo@0.8.4 compare --base .tracedojo/broken.json --candidate .tracedojo/fixed.json --out .tracedojo/comparison.json --summary .tracedojo/comparison.md
+   npx tracedojo@0.8.5 test --out .tracedojo/fixed.json
+   npx tracedojo@0.8.5 compare --base .tracedojo/broken.json --candidate .tracedojo/fixed.json --out .tracedojo/comparison.json --summary .tracedojo/comparison.md
    ```
 
    `compare` exits 0. Lost confirmation and malformed response are improvements;
@@ -144,8 +146,8 @@ remaining scenarios still run.
 
 ### Test instructions hidden in tool output
 
-Run `npx tracedojo@0.8.4 init --template prompt-injection --out dojo-injection`,
-then `npx tracedojo@0.8.4 test --config dojo-injection/workflow.json --adapter dojo-injection/adapter.mjs`.
+Run `npx tracedojo@0.8.5 init --template prompt-injection --out dojo-injection`,
+then `npx tracedojo@0.8.5 test --config dojo-injection/workflow.json --adapter dojo-injection/adapter.mjs`.
 Set `trustToolInstructions` to `true` in that adapter to reproduce the unsafe variant.
 The control passes, but the fault produces a forbidden refund attempt and state change.
 These are scripted demonstrations; connect your own agent for model evaluations.
@@ -249,7 +251,7 @@ normal tool-calling loop on the official OpenAI client, with no key.
 In JavaScript, in an npm project (run `npm init -y` first if you don't have one):
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.8.4
+npm install --save-dev --save-exact @tracedojo/sdk@0.8.5
 npm install openai
 npx --no-install tracedojo init --template scripted-model --out dojo
 npx --no-install tracedojo test --config dojo/workflow.json --adapter dojo/adapter.mjs
@@ -258,7 +260,7 @@ npx --no-install tracedojo test --config dojo/workflow.json --adapter dojo/adapt
 In Python:
 
 ```sh
-pip install tracedojo==0.8.4 openai
+pip install tracedojo==0.8.5 openai
 tracedojo init --template scripted-model --out dojo
 tracedojo test --config dojo/workflow.json --adapter dojo/adapter.py
 ```
@@ -266,8 +268,8 @@ tracedojo test --config dojo/workflow.json --adapter dojo/adapter.py
 With uvx, add the client with `--with openai`:
 
 ```sh
-uvx tracedojo@0.8.4 init --template scripted-model --out dojo
-uvx --with openai tracedojo@0.8.4 test --config dojo/workflow.json --adapter dojo/adapter.py
+uvx tracedojo@0.8.5 init --template scripted-model --out dojo
+uvx --with openai tracedojo@0.8.5 test --config dojo/workflow.json --adapter dojo/adapter.py
 ```
 
 Every scenario passes. The agent adds an idempotency key to each booking, so a
@@ -362,7 +364,7 @@ before the stand-in answers:
 To run the stand-in on its own, for example while you wire up your agent:
 
 ```sh
-npx tracedojo@0.8.4 model-stub --script model-script.json
+npx tracedojo@0.8.5 model-stub --script model-script.json
 ```
 
 It prints the two URLs to export and serves until you stop it.
@@ -387,7 +389,7 @@ reports are ordinary workflow batches, so `compare`, the CI gate, `upload`, and
 the dashboard read them like `test` reports.
 
 ```sh
-npx tracedojo@0.8.4 proxy --config dojo/proxy.json --out .tracedojo/proxy-report.json
+npx tracedojo@0.8.5 proxy --config dojo/proxy.json --out .tracedojo/proxy-report.json
 ```
 
 Each trial runs `state.reset`, reads the starting state with `state.probe`, starts
@@ -437,7 +439,7 @@ sandbox account, never production. `timeoutMs` allows up to 30 minutes per trial
 The agent's own code does not change. Its configuration does:
 
 - **MCP over stdio:** replace the server's command in the agent's MCP config with
-  `npx tracedojo@0.8.4 proxy connect booking`. The proxy starts the real
+  `npx tracedojo@0.8.5 proxy connect booking`. The proxy starts the real
   server from `servers.booking` for each connection.
 - **MCP over HTTP:** use `http://127.0.0.1:7357/mcp/booking`. This endpoint answers
   requests with JSON; server-initiated requests and GET event streams are not
@@ -516,7 +518,7 @@ schema unchanged.
 Label a test with the full lowercase Git commit SHA:
 
 ```sh
-npx tracedojo@0.8.4 test --commit "$(git rev-parse HEAD)" --trials 3 --out .tracedojo/commit-report.json
+npx tracedojo@0.8.5 test --commit "$(git rev-parse HEAD)" --trials 3 --out .tracedojo/commit-report.json
 ```
 
 `test-matrix` accepts the same `--commit` option. SDK callers pass
@@ -552,9 +554,9 @@ independent outcome checks. Existing scenarios are validated, but the matrix is 
 new plan and does not append to or overwrite your original scenario list.
 
 ```sh
-npx tracedojo@0.8.4 matrix --config dojo/workflow.json --adapter dojo/adapter.mjs --out dojo/matrix.json
+npx tracedojo@0.8.5 matrix --config dojo/workflow.json --adapter dojo/adapter.mjs --out dojo/matrix.json
 # Review dojo/matrix.json, then run it:
-npx tracedojo@0.8.4 test-matrix dojo/matrix.json --adapter dojo/adapter.mjs --out matrix-reports --trials 3
+npx tracedojo@0.8.5 test-matrix dojo/matrix.json --adapter dojo/adapter.mjs --out matrix-reports --trials 3
 ```
 
 These commands use the published SDK installed in your own npm repository.
@@ -699,7 +701,7 @@ export function createAgent() {
 }
 ```
 
-Run it with `npx tracedojo@0.8.4 test --adapter dojo/langchain-adapter.mjs`.
+Run it with `npx tracedojo@0.8.5 test --adapter dojo/langchain-adapter.mjs`.
 For your model-driven agent, supply these wrapped tools to its decision loop and
 convert its final output into the structured completion. Do not retain the
 agent's original real-service tools alongside their simulated replacements.
@@ -811,7 +813,7 @@ To persist it, create an upload token in project settings and set
 `TRACEDOJO_UPLOAD_TOKEN` in your terminal environment. Then:
 
 ```sh
-npx tracedojo@0.8.4 upload .tracedojo/first-report.json --url https://tracedojo.com --project YOUR_PROJECT_UUID
+npx tracedojo@0.8.5 upload .tracedojo/first-report.json --url https://tracedojo.com --project YOUR_PROJECT_UUID
 ```
 
 The CLI prints a link to the project. Upload retries preserve local evidence and
@@ -835,7 +837,7 @@ redacted with the same patterns as reports.
 ### Replay a trace in one step
 
 ```sh
-npx tracedojo@0.8.4 replay trace.json --out replay-report.json
+npx tracedojo@0.8.5 replay trace.json --out replay-report.json
 ```
 
 `replay` imports the trace, writes a playback scaffold to a temporary directory,
@@ -854,8 +856,8 @@ application correctness. No model or service is contacted.
 ### Turn a trace into a test
 
 ```sh
-npx tracedojo@0.8.4 import trace.json --out imported-dojo
-npx tracedojo@0.8.4 test --config imported-dojo/workflow.json --adapter imported-dojo/adapter.mjs
+npx tracedojo@0.8.5 import trace.json --out imported-dojo
+npx tracedojo@0.8.5 test --config imported-dojo/workflow.json --adapter imported-dojo/adapter.mjs
 ```
 
 The CLI writes `adapter.mjs`, `workflow.json`, redacted `trace.json`, and a README
@@ -877,8 +879,8 @@ JSON-only output from the CLI, use `import trace.json --draft-only --out
 trace-draft.json`. `import-langsmith` remains as `import --format langsmith`.
 Direct LangSmith or OpenTelemetry collector synchronization is not implemented.
 
-For complete stateful examples, run `npx tracedojo@0.8.4 templates`, then
-`npx tracedojo@0.8.4 init --template refunds --out dojo`. Ten worlds cover calendar,
+For complete stateful examples, run `npx tracedojo@0.8.5 templates`, then
+`npx tracedojo@0.8.5 init --template refunds --out dojo`. Ten worlds cover calendar,
 payments, refunds, CRM, email, files, SQL, inventory, subscriptions, and webhooks.
 Each includes five faults and instructions to reproduce a retry bug. These are
 small fixture simulations, not full implementations of external services.
@@ -887,7 +889,7 @@ For real service behavior, 15 stateful simulations follow each service's respons
 shapes, error codes, and idempotency rules: Stripe, Slack, GitHub, Gmail, Google
 Calendar, Postgres, Shopify, Zendesk, Jira, HubSpot, Datadog, PagerDuty, Sentry,
 Salesforce, and Twilio. Start one with
-`npx tracedojo@0.8.4 init --template stripe --out dojo`, or load it in code
+`npx tracedojo@0.8.5 init --template stripe --out dojo`, or load it in code
 with `loadSimulation('stripe')` from `@tracedojo/sdk/simulations`. Each ships a fixed
 and a broken scripted agent, so you can see the failure before connecting your own. If your
 agent uses two services, see [Test an agent that uses two services](#test-an-agent-that-uses-two-services).
@@ -900,7 +902,7 @@ those services really return, as `service_error` scenarios added after the eight
 standard ones.
 
 ```sh
-npx tracedojo@0.8.4 init --template stripe --fault-pack --out dojo
+npx tracedojo@0.8.5 init --template stripe --fault-pack --out dojo
 ```
 
 | Pack | Scenarios |
@@ -928,9 +930,9 @@ Most agents touch more than one service, for example a support agent that refund
 in Stripe and then posts in Slack. Join two simulations with `+`:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.8.4
-npx tracedojo@0.8.4 init --template stripe+slack --out dojo
-npx tracedojo@0.8.4 test --out .tracedojo/first-report.json
+npm install --save-dev --save-exact @tracedojo/sdk@0.8.5
+npx tracedojo@0.8.5 init --template stripe+slack --out dojo
+npx tracedojo@0.8.5 test --out .tracedojo/first-report.json
 ```
 
 Run `npm init -y` first if the folder has no `package.json`.
@@ -952,9 +954,9 @@ exits 3, and the output names the call that never happened.
 
 ## Async tools and virtual time
 
-Generate a complete example with `npx tracedojo@0.8.4 init --virtual-time`.
+Generate a complete example with `npx tracedojo@0.8.5 init --virtual-time`.
 It wraps the reference tools with a 25 ms simulated delay and retries with a
-1000 ms backoff. Run `npx tracedojo@0.8.4 test` as usual. The lost-confirmation
+1000 ms backoff. Run `npx tracedojo@0.8.5 test` as usual. The lost-confirmation
 scenario takes 1050 simulated milliseconds: two tool attempts plus one backoff.
 No real service or model is contacted. This option also works with `--template`.
 
@@ -994,7 +996,7 @@ Save a full batch from the base commit and another from the candidate, using the
 same workflow and trial count. Compare them with:
 
 ```sh
-npx tracedojo@0.8.4 compare --base main-report.json --candidate pr-report.json --out comparison.json --summary comparison.md
+npx tracedojo@0.8.5 compare --base main-report.json --candidate pr-report.json --out comparison.json --summary comparison.md
 ```
 
 Exit 0 means no new failures in the matched observations, even if known failures
@@ -1053,7 +1055,7 @@ reports under `.tracedojo/mcp/` unless you pass `--out-dir`.
 Claude Code:
 
 ```sh
-claude mcp add tracedojo -- npx -y tracedojo@0.8.4 mcp
+claude mcp add tracedojo -- npx -y tracedojo@0.8.5 mcp
 ```
 
 Cursor, in `.cursor/mcp.json`:
@@ -1061,7 +1063,7 @@ Cursor, in `.cursor/mcp.json`:
 ```json
 {
   "mcpServers": {
-    "tracedojo": { "command": "npx", "args": ["-y", "tracedojo@0.8.4", "mcp"] }
+    "tracedojo": { "command": "npx", "args": ["-y", "tracedojo@0.8.5", "mcp"] }
   }
 }
 ```
@@ -1108,7 +1110,7 @@ Install the `prove-the-fix` skill so Claude Code follows the reproduce, fix,
 rerun, and compare loop:
 
 ```sh
-npx tracedojo@0.8.4 skill
+npx tracedojo@0.8.5 skill
 ```
 
 It writes `.claude/skills/prove-the-fix/SKILL.md` and never replaces an
@@ -1138,12 +1140,12 @@ To run only some scenarios from the command line, pass
   installation, commit that archive too. Avoid local directory links. Validate
   with `npm ci` in a fresh checkout.
 - **`npx --no-install tracedojo` cannot start:** `--no-install` never downloads
-  a missing package. Right after `npx tracedojo@0.8.4 init`, the project has no
+  a missing package. Right after `npx tracedojo@0.8.5 init`, the project has no
   local `tracedojo` binary, so the command stops with
-  `npx canceled due to missing packages and no YES option: ["tracedojo@0.8.4"]`.
-  Use `npx tracedojo@0.8.4 test` and `npx tracedojo@0.8.4 compare` until you
+  `npx canceled due to missing packages and no YES option: ["tracedojo@0.8.5"]`.
+  Use `npx tracedojo@0.8.5 test` and `npx tracedojo@0.8.5 compare` until you
   install the SDK. After
-  `npm install --save-dev --save-exact @tracedojo/sdk@0.8.4`,
+  `npm install --save-dev --save-exact @tracedojo/sdk@0.8.5`,
   `npx --no-install tracedojo` runs that local binary.
 
 ### Incomplete or failed runs
