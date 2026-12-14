@@ -82,7 +82,10 @@ Python `init` has two starters, booking (the default) and `--template scripted-m
 The other starter templates, the service simulations, `matrix`, and `proxy` are
 JavaScript only for now.
 A Python agent can still use `proxy`, which runs any agent command. Reports from
-either SDK can be imported, uploaded, or compared against each other. The
+either SDK can be imported, uploaded, or compared against each other, except
+that the Python package does not yet read configs or reports that use
+`invariants`, `matches_control` or `extra_calls`
+([Compare with the no-fault control](#compare-with-the-no-fault-control)). The
 [Python SDK README](https://github.com/syedarman1/tracedojo-sdk/tree/main/packages/python#readme)
 covers the Python API and the LangGraph adapter.
 
@@ -1072,7 +1075,10 @@ That adds `matches-control` and `extra-calls` to the top-level checks, and with
 it `checks` becomes optional. It works the same in proxy configs. To tune one,
 define a check with the same id, for example `extra_calls` with `"max": 1`. To
 drop one for a scenario where the outcome should differ, such as a revoked
-permission, list its id in `skipChecks`.
+permission, list its id in `skipChecks`. If you switch to `invariants` and
+remove checks of your own, also take their ids out of every scenario's
+`skipChecks`: a scenario that skips a check that no longer exists is rejected
+("Scenario ... skips ..., which is not a top-level check").
 
 A failure names what differs: `The final state differs from the no-fault
 control: /charges has 2 items, the control had 1.` or `The agent made 9 tool
@@ -1082,6 +1088,13 @@ change on every run, such as random IDs or timestamps, with `except`; like
 `equals`, it removes object fields only, not array items. Faulted reports keep
 the control's final state and call count under `control`, so the verdict can be
 checked again from the report alone.
+
+Configs and reports that use `invariants`, `matches_control` or `extra_calls`
+need this version of the JavaScript SDK or newer to read them. The
+`schemaVersion` stays `workflow/1` and `workflow-batch/1`, so an older SDK
+rejects the new check types instead of misreading them. The Python package does
+not read them yet, so keep these checks out of workflows you also run or compare
+with Python.
 
 `tool_calls` and `tool_order` inspect the agent's recorded tool requests, including
 rejected and unknown calls. A duplicated delivery is still one request.
