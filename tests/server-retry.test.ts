@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { parseServerConfig } from '../packages/sdk/src/server/config.js';
-import { compareStates, runRetryCheck } from '../packages/sdk/src/server/retry.js';
+import { compareStates, differenceSentence, runRetryCheck } from '../packages/sdk/src/server/retry.js';
 import type { ServerReport } from '../packages/sdk/src/server/report.js';
 
 const fixtures = resolve('tests/fixtures/server');
@@ -215,7 +215,8 @@ test('compareStates checks array lengths and numbers, skips ignore paths, and co
   const result = compareStates(once, doubled, {});
   assert.deepEqual(
     result.differences.map((d) => d.pointer),
-    ['/charges', '/total', '/charges/1/amount'],
+    // Counts first, then the rest in document order.
+    ['/charges', '/charges/1/amount', '/total'],
   );
 
   const refunded = { ...once, charges: [{ ...once.charges[0], status: 'refunded' }] };
@@ -369,5 +370,62 @@ test('each retry run starts from the reset state, after the old server has stopp
   for (const c of report.cases) {
     // The one-call state holds only the one charge, not the old server's stale one.
     assert.equal((c.stateBefore as { charges: unknown[] }).charges.length, 1, JSON.stringify(c.stateBefore));
+  }
+});
+
+test('compareStates counts entries in maps keyed by generated ids instead of matching the ids', () => {
+  const once = { charges: { ch_a1: { amount: 500, currency: 'usd' } }, total: 500 };
+  const same = { charges: { ch_b2: { amount: 500, currency: 'usd' } }, total: 500 };
+  assert.deepEqual(compareStates(once, same, {}).differences, []);
+
+  const doubled = {
+    charges: { ch_b2: { amount: 500, currency: 'usd' }, ch_c3: { amount: 500, currency: 'usd' } },
+    total: 1000,
+  };
+  const result = compareStates(once, doubled, {});
+  assert.deepEqual(result.differences[0], { pointer: '/charges', kind: 'size', once: 1, after: 2 });
+  assert.equal(
+    differenceSentence(result.differences[0]!, 'a lost reply'),
+    'After one call /charges had 1 entry. After a lost reply and a retry it had 2.',
+  );
+
+  // Same number of entries, but a different amount, is still a difference.
+  const changed = { charges: { ch_b2: { amount: 700, currency: 'usd' } }, total: 500 };
+  assert.deepEqual(
+    compareStates(once, changed, {}).differences.map((d) => d.pointer),
+    ['/charges/*/amount'],
+  );
+  // ignore paths reach inside the entries.
+  assert.deepEqual(compareStates(once, changed, { ignore: ['/charges/*/amount'] }).differences, []);
+});
+
+test('random ids as map keys raise no false alarm, and a real double charge in a map is caught', async (t) => {
+  const { dir, file } = await scratch(t);
+  // A probe that keys every charge by a fresh random id, as a database export might.
+  const keyed = join(dir, 'keyed-probe.mjs');
+  await writeFile(
+    keyed,
+    `import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+const state = JSON.parse(execFileSync(process.execPath, [${JSON.stringify(stateScript)}, 'probe'], { encoding: 'utf8' }));
+state.charges = Object.fromEntries(state.charges.map((c) => ['ch_' + randomUUID(), c]));
+process.stdout.write(JSON.stringify(state));
+`,
+  );
+  const probe = [process.execPath, keyed];
+  const server = { command: [process.execPath, servers.legacy], env: { STATE_FILE: file } };
+  const fixed = await runRetryCheck(config(file, server, { probe }), { baseDir: dir });
+  for (const c of fixed.cases) assert.equal(c.verdict, 'pass', c.reason);
+
+  const buggy = await runRetryCheck(
+    config(file, { ...server, env: { ...server.env, BUGGY: '1' } }, { probe }),
+    { baseDir: dir },
+  );
+  for (const c of buggy.cases) {
+    assert.equal(c.verdict, 'fail');
+    assert.equal(
+      c.reason,
+      `After one call /charges had 1 entry. After ${c.case === 'lost reply' ? 'a lost reply' : 'a dropped connection'} and a retry it had 2.`,
+    );
   }
 });

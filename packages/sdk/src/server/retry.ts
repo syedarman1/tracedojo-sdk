@@ -28,8 +28,13 @@ export interface CompareRule {
 
 export interface Difference {
   pointer: string;
-  /** length: an array's length. number: a number. value: a compared path, in full. */
-  kind: 'length' | 'number' | 'value';
+  /**
+   * length: an array's length. size: how many entries a map had (an object
+   * whose keys differ between the two states, such as one keyed by generated
+   * IDs). number: a number. value: a compared path in full, or, inside a map,
+   * the sorted numbers found at one path across all its entries.
+   */
+  kind: 'length' | 'size' | 'number' | 'value';
   once?: Json;
   after?: Json;
 }
@@ -47,21 +52,38 @@ const parsePointer = (pointer: string) =>
 const matches = (pattern: string[], path: string[]) =>
   pattern.length <= path.length && pattern.every((key, i) => key === '*' || key === path[i]);
 
-/** Every array length and number in a state, keyed by JSON pointer. */
-function measure(state: Json, ignore: string[][]) {
-  const found = new Map<string, { kind: 'length' | 'number'; value: number }>();
+type Measure = { kind: 'length' | 'number'; value: number };
+
+/** Every array length and number under a value, keyed by path from `at`. */
+function measure(state: Json, ignore: string[][], at: string[] = []) {
+  const found = new Map<string, Measure & { path: string[] }>();
   const walk = (value: Json, path: string[]) => {
     if (ignore.some((pattern) => matches(pattern, path))) return;
     if (Array.isArray(value)) {
-      found.set(toPointer(path), { kind: 'length', value: value.length });
+      found.set(toPointer(path), { kind: 'length', value: value.length, path });
       value.forEach((item, i) => walk(item, [...path, String(i)]));
     } else if (isObject(value)) {
       for (const [key, item] of Object.entries(value)) walk(item, [...path, key]);
     } else if (typeof value === 'number') {
-      found.set(toPointer(path), { kind: 'number', value });
+      found.set(toPointer(path), { kind: 'number', value, path });
     }
   };
-  walk(state, []);
+  walk(state, at);
+  return found;
+}
+
+/**
+ * For a map's entries: the sorted numbers (and array lengths) found at each
+ * path inside the entries, with the entry key written as `*`.
+ */
+function profile(map: { [key: string]: Json }, path: string[], ignore: string[][]) {
+  const found = new Map<string, number[]>();
+  for (const [key, entry] of Object.entries(map))
+    for (const { kind, value, path: at } of measure(entry, ignore, [...path, key]).values()) {
+      const pointer = `${toPointer([...path, '*', ...at.slice(path.length + 1)])}${kind === 'length' ? '#length' : ''}`;
+      found.set(pointer, [...(found.get(pointer) ?? []), value]);
+    }
+  for (const values of found.values()) values.sort((a, b) => a - b);
   return found;
 }
 
@@ -83,10 +105,18 @@ function select(state: Json, pattern: string[]) {
   return found;
 }
 
+const sameKeys = (a: { [key: string]: Json }, b: { [key: string]: Json }) => {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key));
+};
+
 /**
  * Compare a run's state with the state after one call. By default every array
  * length and every number counts, minus `ignore`; `compare` paths count in full.
- * Length differences come first.
+ * An object whose keys differ between the two states is a map keyed by
+ * generated IDs: its entry count is compared, and the numbers inside its
+ * entries are compared as sorted lists, so new IDs alone never differ.
+ * Length and size differences come first.
  */
 export function compareStates(
   once: Json,
@@ -94,8 +124,6 @@ export function compareStates(
   rule: CompareRule,
 ): { checked: number; differences: Difference[] } {
   const ignore = (rule.ignore ?? []).map(parsePointer);
-  const a = measure(once, ignore);
-  const b = measure(after, ignore);
   const differences: Difference[] = [];
   let checked = 0;
   const add = (pointer: string, kind: Difference['kind'], x?: Json, y?: Json) =>
@@ -105,13 +133,47 @@ export function compareStates(
       ...(x === undefined ? {} : { once: x }),
       ...(y === undefined ? {} : { after: y }),
     });
-  for (const pointer of new Set([...a.keys(), ...b.keys()])) {
-    checked++;
-    const x = a.get(pointer);
-    const y = b.get(pointer);
-    if (x?.kind !== y?.kind || x?.value !== y?.value)
-      add(pointer, (x ?? y)!.kind, x?.value, y?.value);
-  }
+  const walk = (x: Json | undefined, y: Json | undefined, path: string[]) => {
+    if (ignore.some((pattern) => matches(pattern, path))) return;
+    if (isObject(x) && isObject(y)) {
+      if (sameKeys(x, y)) {
+        for (const key of Object.keys(x)) walk(x[key], y[key], [...path, key]);
+        return;
+      }
+      const pointer = toPointer(path);
+      checked++;
+      const a = Object.keys(x).length;
+      const b = Object.keys(y).length;
+      if (a !== b) add(pointer, 'size', a, b);
+      const p = profile(x, path, ignore);
+      const q = profile(y, path, ignore);
+      for (const key of new Set([...p.keys(), ...q.keys()])) {
+        checked++;
+        const left = p.get(key);
+        const right = q.get(key);
+        if (JSON.stringify(left) !== JSON.stringify(right))
+          add(key.replace(/#length$/, ''), 'value', left, right);
+      }
+      return;
+    }
+    if (Array.isArray(x) && Array.isArray(y)) {
+      checked++;
+      if (x.length !== y.length) add(toPointer(path), 'length', x.length, y.length);
+      for (let i = 0; i < Math.max(x.length, y.length); i++) walk(x[i], y[i], [...path, String(i)]);
+      return;
+    }
+    // Different shapes, a missing side, or leaves: measure each side.
+    const a = x === undefined ? new Map() : measure(x, ignore, path);
+    const b = y === undefined ? new Map() : measure(y, ignore, path);
+    for (const pointer of new Set([...a.keys(), ...b.keys()])) {
+      checked++;
+      const left = a.get(pointer);
+      const right = b.get(pointer);
+      if (left?.kind !== right?.kind || left?.value !== right?.value)
+        add(pointer, (left ?? right)!.kind, left?.value, right?.value);
+    }
+  };
+  walk(once, after, []);
   for (const pattern of (rule.compare ?? []).map(parsePointer)) {
     const x = select(once, pattern);
     const y = select(after, pattern);
@@ -123,28 +185,32 @@ export function compareStates(
         add(pointer, 'value', left, right);
     }
   }
-  differences.sort((p, q) => Number(q.kind === 'length') - Number(p.kind === 'length'));
+  const counts = (d: Difference) => Number(d.kind === 'length' || d.kind === 'size');
+  differences.sort((p, q) => counts(q) - counts(p));
   return { checked, differences };
 }
 
 const items = (n: number) => `${n} item${n === 1 ? '' : 's'}`;
+const entries = (n: number) => `${n} entr${n === 1 ? 'y' : 'ies'}`;
 const shown = (pointer: string) => pointer || 'the state';
+const counted = (kind: Difference['kind'], n: number) => (kind === 'size' ? entries(n) : items(n));
 
 /** "After one call /charges had 1 item. After a lost reply and a retry it had 2." */
 export function differenceSentence(difference: Difference, run: string): string {
   const { pointer, kind, once, after } = difference;
+  const isCount = kind === 'length' || kind === 'size';
   const before =
     once === undefined
       ? 'was missing'
-      : kind === 'length'
-        ? `had ${items(once as number)}`
+      : isCount
+        ? `had ${counted(kind, once as number)}`
         : `was ${JSON.stringify(once)}`;
   const now =
     after === undefined
       ? 'it was missing'
-      : kind === 'length'
+      : isCount
         ? once === undefined
-          ? `it had ${items(after as number)}`
+          ? `it had ${counted(kind, after as number)}`
           : `it had ${after as number}`
         : `it was ${JSON.stringify(after)}`;
   return `After one call ${shown(pointer)} ${before}. After ${run} and a retry ${now}.`;
@@ -156,20 +222,22 @@ function sameSentence(effect: Difference, run: string): string {
   const now =
     value === undefined
       ? 'was missing'
-      : effect.kind === 'length'
-        ? `had ${items(value as number)}`
+      : effect.kind === 'length' || effect.kind === 'size'
+        ? `had ${counted(effect.kind, value as number)}`
         : `was ${JSON.stringify(value)}`;
   return `After one call and after ${run} and a retry, ${shown(effect.pointer)} ${now}.`;
 }
 
-/** Differences that a longer or shorter array already explains are left out of the count. */
+/** Differences that a longer or shorter array, or a bigger or smaller map, already explains are left out. */
 function unexplained(differences: Difference[]): Difference[] {
-  const resized = differences.filter((d) => d.kind === 'length');
+  const resized = differences.filter((d) => d.kind === 'length' || d.kind === 'size');
   return differences.filter(
     (d) =>
       !resized.some((r) => {
         if (r === d || !d.pointer.startsWith(`${r.pointer}/`)) return false;
-        const index = Number(d.pointer.slice(r.pointer.length + 1).split('/')[0]);
+        const next = d.pointer.slice(r.pointer.length + 1).split('/')[0]!;
+        if (r.kind === 'size') return next === '*';
+        const index = Number(next);
         return index >= Math.min((r.once as number) ?? 0, (r.after as number) ?? 0);
       }),
   );
