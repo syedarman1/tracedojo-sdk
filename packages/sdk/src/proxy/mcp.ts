@@ -300,6 +300,16 @@ export function injectedResult(replacement: Json): ToolOutcome {
   };
 }
 
+/**
+ * A result for a 2026-07-28 request. That revision requires resultType on
+ * every result; results the proxy makes up are always complete.
+ */
+export function completeResult(outcome: ToolOutcome): ToolOutcome {
+  return isMessage(outcome.result) && outcome.result.resultType === undefined
+    ? { ...outcome, result: { resultType: 'complete', ...outcome.result } }
+    : outcome;
+}
+
 /** Report tool names follow the workflow name rule; other characters become "_". */
 export function reportToolName(name: string): string {
   const cleaned = name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100);

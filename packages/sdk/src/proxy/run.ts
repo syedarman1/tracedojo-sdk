@@ -36,6 +36,7 @@ import {
 import {
   HttpChannel,
   LineChannel,
+  messageProtocolVersion,
   reportToolName,
   spawnStdio,
   type Channel,
@@ -76,6 +77,8 @@ class McpSession {
   #lists = new Set<string>();
   #next = 0;
   #prefix = `tracedojo-${randomUUID()}-`;
+  /** Set once the agent sends a 2026-07-28 (or later) request. */
+  #modern = false;
   constructor(
     private readonly trial: ProxyTrial,
     private readonly upstream: Channel,
@@ -88,6 +91,7 @@ class McpSession {
     };
   }
   fromAgent(message: Message) {
+    if (messageProtocolVersion(message)) this.#modern = true;
     if (
       message.method === 'tools/call' &&
       message.id !== undefined &&
@@ -98,8 +102,11 @@ class McpSession {
       const name = typeof params.name === 'string' ? params.name : '';
       const args = isMessage(params.arguments) ? params.arguments : {};
       this.trial
-        .callTool(reportToolName(name), args, (forwarded) =>
-          this.#forward({ ...params, arguments: forwarded }),
+        .callTool(
+          reportToolName(name),
+          args,
+          (forwarded) => this.#forward({ ...params, arguments: forwarded }),
+          { modern: this.#modern },
         )
         .then(
           (outcome) => this.toAgent({ jsonrpc: '2.0', id, ...outcome }),
@@ -217,7 +224,23 @@ function killGroup(child: ChildProcess) {
 interface ActiveTrial {
   trial: ProxyTrial;
   sessions: Set<{ close(): void }>;
-  http: Map<string, { session: McpSession; waiters: Map<string, (m: Message) => void> }>;
+  http: Map<string, HttpEntry>;
+  /** One shared upstream connection per server for sessionless 2026-07-28 requests. */
+  stateless: Map<string, HttpEntry>;
+}
+
+interface HttpEntry {
+  session: McpSession;
+  waiters: Map<string, (m: Message) => void>;
+}
+
+/** HTTP status the 2026-07-28 transport gives a single JSON-RPC error reply. */
+function modernStatus(reply: Message): number {
+  const error = reply.error;
+  const code = isMessage(error) ? error.code : undefined;
+  if (code === -32601) return 404;
+  if (code === -32020 || code === -32021 || code === -32022) return 400;
+  return 200;
 }
 
 /**
@@ -328,16 +351,7 @@ export async function runProxy(
     }
     const parsed: unknown = JSON.parse(await readBody(request, 20_000_000));
     const messages = (Array.isArray(parsed) ? parsed : [parsed]).filter(isMessage);
-    let id = typeof sessionId === 'string' ? sessionId : undefined;
-    let entry = id ? current.http.get(id) : undefined;
-    if (!entry) {
-      if (id || !messages.some((m) => m.method === 'initialize'))
-        return json(response, id ? 404 : 400, {
-          jsonrpc: '2.0',
-          id: null,
-          error: { code: -32000, message: 'Unknown or missing MCP session.' },
-        });
-      id = randomUUID();
+    const open = (): HttpEntry => {
       const waiters = new Map<string, (m: Message) => void>();
       const session = openSession(server, current, (message) => {
         if (message.id === undefined || message.method !== undefined) return;
@@ -346,7 +360,27 @@ export async function runProxy(
         waiters.delete(key);
         waiter?.(message);
       });
-      entry = { session, waiters };
+      return { session, waiters };
+    };
+    let id = typeof sessionId === 'string' ? sessionId : undefined;
+    let entry = id ? current.http.get(id) : undefined;
+    // 2026-07-28 has no initialize and no sessions: each request carries its
+    // version in _meta. Relay those over one shared upstream connection.
+    if (
+      !entry &&
+      messages.length > 0 &&
+      messages.every((m) => messageProtocolVersion(m) !== undefined)
+    )
+      return relayStateless(server, current, open, parsed, messages, response);
+    if (!entry) {
+      if (id || !messages.some((m) => m.method === 'initialize'))
+        return json(response, id ? 404 : 400, {
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32000, message: 'Unknown or missing MCP session.' },
+        });
+      id = randomUUID();
+      entry = open();
       current.http.set(id, entry);
     }
     const requests = messages.filter(
@@ -363,13 +397,7 @@ export async function runProxy(
       response.writeHead(202, { 'mcp-session-id': id }).end();
       return;
     }
-    const closed = new Promise<undefined>((done) => {
-      if (current.trial.closedSignal.aborted) done(undefined);
-      current.trial.closedSignal.addEventListener('abort', () => done(undefined), {
-        once: true,
-      });
-    });
-    const results = await Promise.race([Promise.all(answers), closed]);
+    const results = await untilClosed(current, Promise.all(answers));
     if (!results)
       return json(response, 503, { error: 'The TraceDojo trial ended.' });
     response.writeHead(200, {
@@ -377,6 +405,64 @@ export async function runProxy(
       'mcp-session-id': id,
     });
     response.end(JSON.stringify(Array.isArray(parsed) ? results : results[0]));
+  };
+  /** Resolve with the answers, or undefined once the trial closes. */
+  const untilClosed = <T>(current: ActiveTrial, answers: Promise<T>) =>
+    Promise.race([
+      answers,
+      new Promise<undefined>((done) => {
+        if (current.trial.closedSignal.aborted) done(undefined);
+        current.trial.closedSignal.addEventListener('abort', () => done(undefined), {
+          once: true,
+        });
+      }),
+    ]);
+  /**
+   * Relay sessionless 2026-07-28 messages. Request ids are rewritten so
+   * concurrent agents sharing the upstream connection cannot collide, no
+   * session id is minted, and spec status codes (404 for an unknown method,
+   * 400 for version and header errors) reach the agent.
+   */
+  const relayStateless = async (
+    server: string,
+    current: ActiveTrial,
+    open: () => HttpEntry,
+    parsed: unknown,
+    messages: Message[],
+    response: ServerResponse,
+  ) => {
+    let entry = current.stateless.get(server);
+    if (!entry) {
+      entry = open();
+      current.stateless.set(server, entry);
+    }
+    const { session, waiters } = entry;
+    const answers: Promise<Message>[] = [];
+    for (const message of messages) {
+      if (message.method === undefined || message.id === undefined) {
+        session.fromAgent(message);
+        continue;
+      }
+      const original = message.id;
+      const relayId = `tracedojo-http-${randomUUID()}`;
+      answers.push(
+        new Promise<Message>((done) =>
+          waiters.set(JSON.stringify(relayId), (reply) =>
+            done({ ...reply, id: original }),
+          ),
+        ),
+      );
+      session.fromAgent({ ...message, id: relayId });
+    }
+    if (!answers.length) {
+      response.writeHead(202).end();
+      return;
+    }
+    const results = await untilClosed(current, Promise.all(answers));
+    if (!results)
+      return json(response, 503, { error: 'The TraceDojo trial ended.' });
+    if (Array.isArray(parsed)) return json(response, 200, results);
+    json(response, modernStatus(results[0]!), results[0]!);
   };
 
   const standIn = script ? await startScriptedModel(script) : undefined;
@@ -515,7 +601,12 @@ export async function runProxy(
         if (child) killGroup(child);
       },
     });
-    const current: ActiveTrial = { trial, sessions: new Set(), http: new Map() };
+    const current: ActiveTrial = {
+      trial,
+      sessions: new Set(),
+      http: new Map(),
+      stateless: new Map(),
+    };
     active = current;
     const scratch = await mkdtemp(join(tmpdir(), 'tracedojo-proxy-'));
     const completionFile = join(scratch, 'completion.json');
