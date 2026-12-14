@@ -90,18 +90,13 @@ test('server report prints input, reply and reason for every case', () => {
   assert.match(text, /reply: \{"error":\{"code":-32602\}\}/);
 });
 
-test('tracedojo server subcommands are wired and not built yet', async () => {
+test('tracedojo server rejects an unknown subcommand', async () => {
   const run = (args: string[]) =>
     new Promise<{ code: number | null; out: string }>((done) => {
       const child = execFile(process.execPath, [resolve('packages/sdk/dist/cli.js'), ...args], (error, stdout, stderr) =>
         done({ code: child.exitCode, out: stdout + stderr }),
       );
     });
-  for (const sub of ['retry', 'demo']) {
-    const { code, out } = await run(['server', sub]);
-    assert.equal(code, 2);
-    assert.match(out, /not built yet/);
-  }
   const { code, out } = await run(['server', 'nope']);
   assert.equal(code, 2);
   assert.match(out, /tracedojo server <scan\|retry\|demo>/);

@@ -127,6 +127,28 @@ comment. No model credentials required for scripted agents. A standalone
 [GitHub Action](https://github.com/marketplace/actions/tracedojo-agent-test) is
 also available.
 
+## Test your MCP server
+
+The other side of the call: does your MCP server charge twice when an agent
+retries? `tracedojo server retry` calls a write tool once, then again after a
+lost reply and after a dropped connection, and compares your real state each time.
+It works over stdio and HTTP, with both the 2026-07-28 spec and the older
+`initialize` handshake.
+
+```sh
+npx tracedojo@0.8.5 server demo                # bundled payments server, buggy then fixed
+npx tracedojo@0.8.5 server retry server.json   # your server, your state probe
+```
+
+```text
+FAIL         retry charge lost reply
+  After one call /charges had 1 item. After a lost reply and a retry it had 2.
+```
+
+Without a state probe the result is inconclusive, never a pass. See
+[Test your MCP server](https://github.com/syedarman1/tracedojo-sdk/blob/main/docs/WORKFLOWS.md#test-your-mcp-server)
+for the config.
+
 ## Start from a production trace
 
 ```sh
