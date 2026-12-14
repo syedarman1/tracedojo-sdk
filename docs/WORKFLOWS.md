@@ -579,6 +579,7 @@ method the server does not have. Each case gets one verdict:
 | fail: wrote on rejected input        | The server returned an error, but the state probe changed            |
 | fail: read-only tool changed state   | A read-only tool was called and the state probe changed              |
 | inconclusive: refused for an unrelated reason | The server said no for something other than the input: HTTP 401, 403 or 429, a protocol error (`-32020` to `-32022`), or `-32601` for a tool call |
+| inconclusive: could not build a valid input | A read-only tool refused the base input every case is built from, so a refusal would not show which rule the server checked |
 
 A refusal only counts when it is about the input. A server that answers every
 call with 401 because the scan has no token would otherwise pass everything,
@@ -594,9 +595,25 @@ By default invalid input goes only to read-only tools: tools with
 skipped. To scan them too, point the config at a sandbox and set
 `"allowWrites": true`. If the config has a `state.probe`, every case reads the
 state before and after the call. A write tool fails if the state changed after
-an error. A read-only tool also gets one valid call, and it fails if any of its
-calls changed the state, so a tool that claims `readOnlyHint` but writes is
-caught without declaring anything.
+an error. A read-only tool fails if any of its calls changed the state, so a
+tool that claims `readOnlyHint` but writes is caught without declaring anything.
+
+Each case breaks one rule of a base input that TraceDojo builds from the
+schema, so a refusal only means something if the base input itself is
+accepted. Before its bad-input cases, every read-only tool gets one valid call
+with that base input; with a probe, this is also the `valid input` case that
+must leave the state as it was. If the tool refuses the base input, its cases
+are inconclusive ("could not build a valid input"), not passes. Write tools are
+not called with the base input, since that call would write. Instead, when
+their schema uses `pattern`, `format`, `anyOf`, `oneOf` or `$ref`, rules the
+base input does not try to follow, each passing case carries a note that the
+server may have refused the base input rather than the case.
+
+If the config has a `state.reset`, the scan runs it once before the server
+starts. It never resets again: a write case the server accepts, under
+`allowWrites`, leaves its write in the state, so point the config at a sandbox.
+If every tool the server lists is skipped, the scan says "No listed tool was
+scanned" and exits 3, even when the unknown tool and unknown method cases pass.
 
 ```json
 {

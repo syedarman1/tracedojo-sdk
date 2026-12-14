@@ -160,6 +160,26 @@ export function scanCases(tool: Tool): ScanInput[] {
   return cases;
 }
 
+/** Keywords whose rules the base input does not try to satisfy. */
+const UNBUILT = ['pattern', 'format', 'anyOf', 'oneOf', '$ref'];
+
+/** The keywords in a schema that the base input may break: pattern, format, anyOf, oneOf, $ref. */
+export function unbuiltKeywords(schema: Json | undefined): string[] {
+  const found = new Set<string>();
+  const visit = (node: Json | undefined) => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!isObject(node)) return;
+    for (const [key, value] of Object.entries(node)) {
+      if (['const', 'enum', 'default', 'examples'].includes(key)) continue;
+      if (UNBUILT.includes(key)) found.add(key);
+      if (key === 'properties' && isObject(value)) Object.values(value).forEach(visit);
+      else visit(value);
+    }
+  };
+  visit(schema);
+  return UNBUILT.filter((key) => found.has(key));
+}
+
 function kindOf(config: ServerConfig, tool: Tool): 'read' | 'write' {
   const declared = config.tools?.[tool.name];
   if (declared) return declared;
@@ -294,6 +314,9 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
       }
     : undefined;
 
+  // Start from a known state, before the server starts. Scan never resets
+  // again: a write case that is accepted leaves its write behind.
+  if (state?.reset) await runCommand(state.reset, resolve(base, state.cwd ?? '.'), stateEnv);
   const client: McpClient = await connectServer(spec, {
     timeoutMs: config.timeoutMs,
     baseDir: base,
@@ -322,7 +345,7 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
     /** Probe around the call: a write tool must not write on rejected input, a read tool must never write. */
     stateKind: 'read' | 'write' | undefined,
     expect: Expect | 'valid' = 'input',
-  ) => {
+  ): Promise<Outcome | undefined> => {
     const checkState = !!stateKind && !!probe;
     if (down) {
       cases.push({
@@ -342,6 +365,13 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
       return;
     }
     const outcome = await send();
+    if (expect === 'valid' && !probe) {
+      // No probe: the valid call only tests the base input. Record it only if it hung or crashed.
+      const judged = judgeValid(outcome);
+      if (judged.verdict === 'fail') cases.push({ check: 'scan', tool, case: name, ...judged, sent: outcome.sent as Json });
+      await recover(outcome);
+      return outcome;
+    }
     const judged = expect === 'valid' ? judgeValid(outcome) : judge(outcome, what, expect);
     const entry: ServerCase = { check: 'scan', tool, case: name, ...judged, sent: outcome.sent as Json };
     if (checkState) {
@@ -369,6 +399,7 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
     }
     cases.push(entry);
     await recover(outcome);
+    return outcome;
   };
 
   try {
@@ -384,12 +415,31 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
         });
         continue;
       }
-      // With a probe, a read-only tool also gets one valid call: it must leave the state as it was.
-      if (kind === 'read' && probe) {
-        const args = validArguments(isObject(tool.inputSchema) ? tool.inputSchema : {});
-        await attempt(tool.name, 'valid input', 'a valid call', () => client.callTool(tool.name, args), 'read', 'valid');
+      const schema = isObject(tool.inputSchema) ? tool.inputSchema : {};
+      const args = validArguments(schema);
+      // Each bad-input case breaks one rule of this base input, so a rejection
+      // only means something if the base input is accepted. A read-only tool
+      // gets the base input first; with a probe, that call must also leave the
+      // state as it was. A write tool is not called with it, since it would write.
+      let refused: string | undefined;
+      if (kind === 'read') {
+        const outcome = await attempt(tool.name, 'valid input', 'a valid call', () => client.callTool(tool.name, args), 'read', 'valid');
+        // Only a real rejection of the input counts; an unrelated refusal (401, 429...) shows on each case.
+        if (outcome && judge(outcome, 'a valid input', 'input').verdict === 'pass') refused = describe(outcome);
       }
-      for (const input of scanCases(tool))
+      const unbuilt = kind === 'write' ? unbuiltKeywords(schema) : [];
+      for (const input of scanCases(tool)) {
+        if (refused) {
+          cases.push({
+            check: 'scan',
+            tool: tool.name,
+            case: input.case,
+            verdict: 'inconclusive',
+            reason: `could not build a valid input: ${tool.name} refused the base input ${JSON.stringify(args)} (${refused}), so a rejection here would not show which rule the server checked.`,
+          });
+          continue;
+        }
+        const before = cases.length;
         await attempt(
           tool.name,
           input.case,
@@ -397,6 +447,10 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
           () => client.callTool(tool.name, input.arguments),
           kind,
         );
+        const entry = cases[before];
+        if (unbuilt.length && entry?.verdict === 'pass')
+          entry.reason += ` Note: the schema uses ${unbuilt.join(', ')}, which the base input TraceDojo builds does not follow, so the server may have refused the base input rather than this case.`;
+      }
     }
     const unknown = 'tracedojo_unknown_tool';
     await attempt(unknown, 'unknown tool', 'a tool name the server does not list', () => client.callTool(unknown, {}), undefined, 'unknown tool');
@@ -419,9 +473,24 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
   };
 }
 
+const PROBES = new Set(['tracedojo_unknown_tool', '(server)']);
+
+/** True when no tool the server listed got a case: every one was skipped, or none were listed. */
+export function noToolScanned(report: ScanReport): boolean {
+  return !report.cases.some((c) => !PROBES.has(c.tool));
+}
+
+/** serverExitCode, except a scan that checked no listed tool is inconclusive (3), not a pass. */
+export function scanExitCode(report: ScanReport): 0 | 1 | 3 {
+  const code = serverExitCode(report);
+  return code === 0 && noToolScanned(report) ? 3 : code;
+}
+
 /** Plain text for a scan: every case, then the tools left out and why. */
 export function formatScanReport(report: ScanReport): string {
   let text = formatServerReport(report);
+  if (noToolScanned(report))
+    text += `No listed tool was scanned: ${report.skipped.length} skipped. Only the unknown tool and unknown method cases ran.\n`;
   const writes = report.skipped.filter((s) => s.reason.startsWith('write tool'));
   if (writes.length)
     text += `Skipped write tools (set "allowWrites": true in a sandbox to scan them): ${writes
@@ -481,5 +550,5 @@ export const runScan: ServerHandler = async (argv) => {
   }
   process.stdout.write(formatScanReport(report));
   if (args.out) await writeFile(resolve(args.out), `${JSON.stringify(report, null, 2)}\n`);
-  return serverExitCode(report);
+  return scanExitCode(report);
 };

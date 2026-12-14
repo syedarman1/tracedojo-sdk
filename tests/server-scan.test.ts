@@ -343,7 +343,7 @@ test('scan counts only a real rejection of the input as a pass', async (t) => {
     let body = '';
     request.on('data', (chunk) => (body += chunk));
     request.on('end', () => {
-      const { id, method } = JSON.parse(body);
+      const { id, method, params } = JSON.parse(body);
       const reply = (status: number, message?: object, headers: Record<string, string> = {}) => {
         response.writeHead(status, { ...(message ? { 'content-type': 'application/json' } : {}), ...headers });
         response.end(message ? JSON.stringify({ jsonrpc: '2.0', id, ...message }) : undefined);
@@ -364,6 +364,8 @@ test('scan counts only a real rejection of the input as a pass', async (t) => {
       if (mode === 'forbidden') return reply(403);
       if (mode === 'header') return reply(400, { error: { code: -32020, message: 'Header mismatch' } });
       if (mode === 'no-method') return reply(200, { error: { code: -32601, message: 'Method not found' } });
+      // A genuine validator: an integer n is the valid input it accepts.
+      if (Number.isInteger(params?.arguments?.n)) return reply(200, { result: { content: [{ type: 'text', text: 'ok' }] } });
       return reply(200, { error: { code: -32602, message: 'Invalid params: n is required' } });
     });
   });
@@ -416,3 +418,81 @@ for (const era of ['legacy', 'modern'] as const)
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+const lax = join(fixtures, 'lax-server.mjs');
+const laxConfig = (extra: Record<string, unknown> = {}, env: Record<string, string> = {}) =>
+  parseServerConfig({
+    schemaVersion: 'server/1',
+    id: 'lax',
+    server: { command: [process.execPath, lax], env },
+    timeoutMs: 3000,
+    ...extra,
+  });
+
+test('scan marks a read-only tool inconclusive when it refuses the base input', async () => {
+  // lax checks only that email has an @. The base input's email is "x", so
+  // every bad limit was refused for the email, never for the limit.
+  const report = await scanServer(laxConfig());
+  const lookup = report.cases.filter((c) => c.tool === 'lookup');
+  assert.ok(lookup.length >= 4);
+  for (const c of lookup) {
+    assert.equal(c.verdict, 'inconclusive', `${c.case}: ${c.reason}`);
+    assert.match(c.reason, /^could not build a valid input: lookup refused the base input .*bad email/);
+  }
+});
+
+test('scan notes schema keywords the base input does not follow on write tools it does not call validly', async () => {
+  const report = await scanServer(laxConfig({ allowWrites: true }, { READ_ONLY: '0' }));
+  const passed = report.cases.filter((c) => c.tool === 'lookup' && c.verdict === 'pass');
+  assert.ok(passed.length > 0);
+  for (const c of passed) assert.match(c.reason, /Note: the schema uses format, /);
+  assert.ok(!report.cases.some((c) => c.tool === 'lookup' && c.case === 'valid input'));
+});
+
+test('scan exits 3 and says so when no listed tool was scanned', async () => {
+  const { dir } = await scratch();
+  try {
+    const path = join(dir, 'server.json');
+    await writeFile(
+      path,
+      JSON.stringify({
+        schemaVersion: 'server/1',
+        id: 'lax',
+        server: { command: [process.execPath, lax], env: { READ_ONLY: '0' } },
+      }),
+    );
+    const result = await run(['server', 'scan', path]);
+    assert.equal(result.code, 3, result.out + result.err);
+    assert.match(result.out, /No listed tool was scanned: 1 skipped\./);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('scan runs state.reset once before scanning when it is configured', async () => {
+  const { dir, file } = await scratch();
+  try {
+    const count = join(dir, 'resets');
+    const reset = join(dir, 'reset.mjs');
+    await writeFile(
+      reset,
+      `import { appendFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+appendFileSync(${JSON.stringify(count)}, 'x');
+execFileSync(process.execPath, [${JSON.stringify(stateScript)}, 'reset'], { stdio: 'inherit' });
+`,
+    );
+    // Leftovers from an earlier run that the reset must clear before the first case.
+    const dirty = JSON.parse(await readFile(file, 'utf8'));
+    dirty.charges.push({ id: 'ch_old', customerId: 'cus_9', amount: 1, currency: 'usd' });
+    await writeFile(file, JSON.stringify(dirty));
+    const report = await scanServer(
+      config('legacy', file, { state: { ...probe(file), reset: [process.execPath, reset] } }),
+    );
+    assert.equal(await readFile(count, 'utf8'), 'x');
+    const first = report.cases[0]!;
+    assert.deepEqual((first.stateBefore as { charges: unknown[] }).charges, []);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
