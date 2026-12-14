@@ -77,6 +77,11 @@ inconclusive, not as passes.
 }
 ```
 
+Or skip writing the answer down: `"invariants": true` checks that each faulted
+trial ends with the same state as the no-fault control (`matches_control`) and
+makes at most 3 more tool calls than it did (`extra_calls`). A failure names what
+differs, such as `/charges has 2 items, the control had 1`.
+
 Then:
 
 ```sh

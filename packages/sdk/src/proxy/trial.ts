@@ -16,6 +16,8 @@ import {
   type WorkflowFault,
   type WorkflowReport,
   trialChecks,
+  usesControl,
+  type ControlEvidence,
 } from '../schema.js';
 import type { ProxyConfig } from './config.js';
 import {
@@ -60,6 +62,8 @@ export interface ProxyTrialOptions {
   initialState: State;
   probe: () => Promise<State>;
   onFatal: (stop: Stop) => void;
+  /** The run's no-fault control, for faulted trials. */
+  control?: ControlEvidence;
 }
 
 /** One trial's evidence and tool fault engine. Mirrors runWorkflow's semantics. */
@@ -430,12 +434,17 @@ export class ProxyTrial {
         .filter(([tool, kind]) => kind === 'read' && !config.tools?.[tool])
         .map(([tool]) => tool),
     ]);
+    const compared =
+      scenario.fault.type !== 'none' && usesControl(definitions)
+        ? this.options.control
+        : undefined;
     const assertions = evaluateChecks(
       definitions,
       this.options.initialState,
       this.state,
       completion,
       this.events,
+      compared,
     );
     const status =
       issue === 'cancelled' || issue === 'timed_out'
@@ -462,6 +471,7 @@ export class ProxyTrial {
       fault: { triggered: this.triggerCount > 0, triggerCount: this.triggerCount },
       initialState: this.options.initialState,
       finalState: this.state,
+      ...(compared ? { control: compared } : {}),
       definitions,
       assertions,
       ...(completion ? { completion } : {}),

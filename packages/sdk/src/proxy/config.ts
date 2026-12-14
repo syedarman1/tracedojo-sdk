@@ -8,6 +8,7 @@ import {
   isModelFault,
   workflowFaultSchema,
   scenarioCheckIssue,
+  withInvariants,
 } from '../schema.js';
 
 const name = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/);
@@ -79,7 +80,9 @@ export const proxyConfigSchema = z
         script: z.string().trim().min(1).max(500).optional(),
       })
       .optional(),
-    checks,
+    checks: checks.optional(),
+    /** Add the matches-control and extra-calls checks. */
+    invariants: z.boolean().optional(),
     scenarios: z
       .array(
         z.strictObject({
@@ -107,6 +110,7 @@ export const proxyConfigSchema = z
       }),
     port: z.number().int().min(0).max(65535).optional(),
   })
+  .transform(withInvariants)
   .superRefine((config, ctx) => {
     if (config.model?.script && (config.model.openai || config.model.anthropic))
       ctx.addIssue({

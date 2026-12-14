@@ -26,6 +26,9 @@ import {
   type WorkflowReport,
   trialChecks,
   runControl,
+  controlEvidence,
+  usesControl,
+  type ControlEvidence,
 } from './schema.js';
 export * from './schema.js';
 export * from './model/script.js';
@@ -87,6 +90,7 @@ async function trial(
   execution: NonNullable<WorkflowReport['execution']>,
   signal?: AbortSignal,
   model?: ScriptedModel,
+  control?: ControlEvidence,
 ): Promise<WorkflowReport> {
   const start = performance.now();
   const modelRequests = model?.requests() ?? 0;
@@ -501,12 +505,16 @@ async function trial(
       .filter(([, tool]) => tool.kind === 'read')
       .map(([name]) => name),
   );
+  // Only faulted trials with control checks compare against the control.
+  const compared =
+    fault.type !== 'none' && usesControl(definitions) ? control : undefined;
   const assertions = evaluateChecks(
     definitions,
     initialState,
     state,
     completion,
     events,
+    compared,
   );
   const status =
     issue === 'cancelled' || issue === 'timed_out'
@@ -534,6 +542,7 @@ async function trial(
     initialState,
     ...(clock.snapshot ? { clock: clock.snapshot } : {}),
     finalState: state,
+    ...(compared ? { control: compared } : {}),
     definitions,
     assertions,
     ...(completion ? { completion } : {}),
@@ -692,6 +701,7 @@ export async function runWorkflow(
           execution,
           options.signal,
           model,
+          controlEvidence(baseline),
         );
         batch.runs.push(report);
         // A fault the agent never reached says nothing about the next scenario,

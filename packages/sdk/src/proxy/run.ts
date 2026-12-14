@@ -21,6 +21,8 @@ import {
   stableJson,
   unreachedFault,
   runControl,
+  controlEvidence,
+  type ControlEvidence,
   workflowBatchSchema,
   type Json,
   type State,
@@ -476,6 +478,7 @@ export async function runProxy(
   };
   let fingerprint = '';
   let controlState: State | undefined;
+  let control: ControlEvidence | undefined;
 
   const runTrial = async (
     scenario: ProxyConfig['scenarios'][number] | {
@@ -511,6 +514,7 @@ export async function runProxy(
       scenario,
       initialState,
       probe,
+      ...(control ? { control } : {}),
       onFatal: () => {
         if (child) killGroup(child);
       },
@@ -630,7 +634,7 @@ export async function runProxy(
   };
 
   try {
-    const control = await runControl(async () => {
+    const outcome = await runControl(async () => {
       const report = await runTrial({
         id: 'baseline',
         title: 'No-fault control',
@@ -643,16 +647,17 @@ export async function runProxy(
         );
       return report;
     }, options.signal);
-    const { baseline } = control;
+    const { baseline } = outcome;
+    control = controlEvidence(baseline);
     const batch: WorkflowBatch = {
       schemaVersion: 'workflow-batch/1',
-      ...control,
+      ...outcome,
       runs: [],
       planned: config.scenarios.length * trials,
     };
     if (baseline.status !== 'passed')
-      batch.skippedReason = control.failedControls
-        ? `The no-fault control did not pass in ${control.failedControls.length + 1} attempts. Fault trials were skipped.`
+      batch.skippedReason = outcome.failedControls
+        ? `The no-fault control did not pass in ${outcome.failedControls.length + 1} attempts. Fault trials were skipped.`
         : 'The no-fault control did not pass. Fault trials were skipped.';
     else
       outer: for (const scenario of config.scenarios)
