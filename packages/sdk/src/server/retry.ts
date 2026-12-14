@@ -361,7 +361,28 @@ export async function runRetryCheck(
       }
     };
 
+    const stopped = (error: unknown) =>
+      `stopped with an error: ${error instanceof Error ? error.message : String(error)}`;
     for (const [tool, rule] of tools) {
+      try {
+        await checkTool(tool, rule);
+      } catch (error) {
+        // Record what was not checked and go on with the next tool.
+        const done = new Set(report.cases.filter((c) => c.tool === tool).map((c) => c.case));
+        for (const run of runs)
+          if (!done.has(run.case))
+            report.cases.push({
+              check: 'retry',
+              tool,
+              case: run.case,
+              verdict: 'inconclusive',
+              reason: `The check for ${tool} ${stopped(error)}`,
+            });
+      }
+    }
+    return report;
+
+    async function checkTool(tool: string, rule: NonNullable<ServerConfig['retry']>['tools'][string]) {
       const args = rule.arguments as Json;
       await fresh();
       const start = await probe();
@@ -376,7 +397,7 @@ export async function runRetryCheck(
           sent: first.sent as Json,
           reply: replyOf(first),
         });
-        continue;
+        return;
       }
       const once = await probe();
       const effect = compareStates(start, once, rule);
@@ -393,10 +414,24 @@ export async function runRetryCheck(
             stateBefore: start,
             stateAfter: once,
           });
-        continue;
+        return;
       }
 
       for (const run of runs) {
+        try {
+          await checkRun(run);
+        } catch (error) {
+          report.cases.push({
+            check: 'retry',
+            tool,
+            case: run.case,
+            verdict: 'inconclusive',
+            reason: `The ${run.case} run ${stopped(error)}`,
+          });
+        }
+      }
+
+      async function checkRun(run: (typeof runs)[number]) {
         await fresh();
         const reset = await probe();
         // lost reply: the server answers and the reply is thrown away.
@@ -419,7 +454,7 @@ export async function runRetryCheck(
             reply: replyOf(first),
             ...firstEvidence,
           });
-          continue;
+          return;
         }
         const seen = await landed(reset, rule);
         if (!seen.landed) {
@@ -431,7 +466,7 @@ export async function runRetryCheck(
             ...firstEvidence,
             stateBeforeRetry: seen.state,
           });
-          continue;
+          return;
         }
         if (first.kind === 'closed') await client.open();
         const retry = await client.callTool(tool, args);
@@ -451,9 +486,19 @@ export async function runRetryCheck(
             reason: `After ${run.label} the retry got no answer: ${describe(retry)}.`,
             ...evidence,
           });
-          continue;
+          return;
         }
         const { checked, differences } = compareStates(once, after, rule);
+        // A refused retry that wrote nothing looks like one call, but proves nothing.
+        if (!differences.length && !succeeded(retry)) {
+          report.cases.push({
+            ...base,
+            verdict: 'inconclusive',
+            reason: `After ${run.label} the retry was refused: ${describe(retry)}. A refused retry cannot show whether a retried ${tool} applies once.`,
+            ...evidence,
+          });
+          return;
+        }
         const ignored = rule.ignore?.length ? `, ignoring ${rule.ignore.join(', ')}` : '';
         const what = rule.compare?.length ? 'array lengths, numbers and compared paths' : 'array lengths and numbers';
         const caseResult: ServerCase = differences.length
@@ -467,7 +512,6 @@ export async function runRetryCheck(
         report.cases.push(caseResult);
       }
     }
-    return report;
   } finally {
     await client.close({ graceMs: 0 });
   }

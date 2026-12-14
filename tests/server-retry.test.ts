@@ -429,3 +429,48 @@ process.stdout.write(JSON.stringify(state));
     );
   }
 });
+
+test('a retry that is refused is inconclusive, never a pass', async (t) => {
+  // The flaky server never dedupes, but its second call in one process fails
+  // before writing. A refused retry leaves one charge, which proves nothing.
+  const { dir, file } = await scratch(t);
+  const input = config(file, {
+    command: [process.execPath, join(fixtures, 'flaky-server.mjs')],
+    env: { STATE_FILE: file },
+  });
+  input.retry = { tools: { charge: { arguments: {} } } };
+  const cases = byCase(await runRetryCheck(input, { baseDir: dir }));
+  assert.equal(cases['lost reply']!.verdict, 'inconclusive');
+  assert.match(cases['lost reply']!.reason, /the retry was refused: error -32603: pool exhausted/);
+  // A new process takes the retry after a dropped connection and charges again.
+  assert.equal(cases['dropped connection']!.verdict, 'fail');
+});
+
+test('an error in one retry run is recorded as inconclusive and the check goes on', async (t) => {
+  const { dir, file } = await scratch(t);
+  const env = { STATE_FILE: file, COUNT_FILE: join(dir, 'count'), FAIL_AT: '4' };
+  const path = join(dir, 'server.json');
+  await writeFile(
+    path,
+    JSON.stringify({
+      schemaVersion: 'server/1',
+      id: 'payments',
+      server: { command: ['node', servers.legacy], env: { STATE_FILE: file } },
+      state: {
+        reset: ['node', stateScript, 'reset'],
+        // The fourth probe fails: the first probe of the lost-reply run's retry wait.
+        probe: ['node', join(fixtures, 'counting-probe.mjs')],
+        env,
+      },
+      retry: { tools: { charge: { arguments: chargeArgs } } },
+    }),
+  );
+  const out = join(dir, 'report.json');
+  const result = await runCli(['server', 'retry', path, '--out', out]);
+  assert.equal(result.code, 3, result.out);
+  const saved = JSON.parse(await (await import('node:fs/promises')).readFile(out, 'utf8')) as ServerReport;
+  const cases = byCase(saved);
+  assert.equal(cases['lost reply']!.verdict, 'inconclusive');
+  assert.match(cases['lost reply']!.reason, /stopped with an error: State command failed: node .*connection to the test database was lost/);
+  assert.equal(cases['dropped connection']!.verdict, 'pass', cases['dropped connection']!.reason);
+});

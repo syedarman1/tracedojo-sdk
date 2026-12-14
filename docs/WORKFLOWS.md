@@ -678,7 +678,12 @@ server gets a new connection.
 If the first call never shows in the probe, the run is inconclusive, not a
 pass: the resend would only be a first call. A server that stops work when the
 client goes away, as 2026-07-28 asks over HTTP, gets this result for the
-dropped connection.
+dropped connection. A retry the server refuses, with a JSON-RPC error or an
+`isError` result, is inconclusive too unless the state still changed: a
+refused retry cannot show whether an accepted one applies once. If a reset,
+probe or reconnect fails partway, that run is recorded as inconclusive with the
+error, the check goes on with the next run and tool, and `--out` is still
+written.
 
 Each retry run is compared with "once". By default that means every array length
 and every number in the state. Strings are left out, so random IDs in values
