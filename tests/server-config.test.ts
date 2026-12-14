@@ -97,7 +97,7 @@ test('tracedojo server subcommands are wired and not built yet', async () => {
         done({ code: child.exitCode, out: stdout + stderr }),
       );
     });
-  for (const sub of ['scan', 'retry', 'demo']) {
+  for (const sub of ['retry', 'demo']) {
     const { code, out } = await run(['server', sub]);
     assert.equal(code, 2);
     assert.match(out, /not built yet/);

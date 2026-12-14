@@ -1163,6 +1163,73 @@ existing file. Use `--out` for another folder.
 To run only some scenarios from the command line, pass
 `--scenarios lost-confirmation,request-timeout` to `tracedojo test`.
 
+## Test your MCP server
+
+The checks above test the agent, the side that makes the call. `tracedojo
+server` tests the other side: the MCP server that answers it. It talks to the
+server the way an agent would, over stdio or HTTP, and works with both the
+`initialize` handshake and the 2026-07-28 spec's `server/discover`.
+
+### Scan for bad input
+
+`tracedojo server scan` sends invalid input to every tool and checks that the
+server says no without falling over. It needs no model and no config to start:
+
+```sh
+npx tracedojo@0.8.5 server scan -- node server.mjs
+npx tracedojo@0.8.5 server scan --url http://127.0.0.1:3000/mcp
+npx tracedojo@0.8.5 server scan dojo/server.json --out .tracedojo/scan.json
+```
+
+For each tool it reads the `inputSchema` and builds inputs that break one rule
+of an otherwise valid call: a missing required field, a wrong type, a value
+outside an `enum`, an extra field (only when `additionalProperties` is `false`),
+and values just past `minimum`, `maximum`, `minLength`, `maxLength`,
+`minItems` or `maxItems`. It also calls a tool the server does not list and a
+method the server does not have. Each case gets one verdict:
+
+| Verdict                         | Meaning                                                              |
+| ------------------------------- | -------------------------------------------------------------------- |
+| pass                            | A JSON-RPC error, or a tool result with `isError`, within the timeout |
+| fail: crash                     | The process exited or the connection closed                          |
+| fail: hang                      | No reply within `timeoutMs` (default 10 seconds)                     |
+| fail: accepted bad input        | A success result for input the schema forbids                        |
+| fail: wrote on rejected input   | The server returned an error, but the state probe changed            |
+
+Every verdict prints the exact message sent, the reply, and the reason, so you
+can check it by hand. There is no overall score. After a crash or a hang the
+scan starts the server again and carries on, so one bad field does not hide
+the rest.
+
+By default invalid input goes only to read-only tools: tools with
+`readOnlyHint: true`, or tools you declare as `read`. Write tools are listed as
+skipped. To scan them too, point the config at a sandbox and set
+`"allowWrites": true`. If the config has a `state.probe`, every write-tool case
+also reads the state before and after the call, and a change after an error
+fails the case.
+
+```json
+{
+  "schemaVersion": "server/1",
+  "id": "payments",
+  "server": { "command": ["node", "server.mjs"], "env": { "DATABASE_URL": "${SANDBOX_DB}" } },
+  "tools": { "audit_ping": "write" },
+  "allowWrites": true,
+  "state": { "probe": ["node", "scripts/dump-state.mjs"] },
+  "timeoutMs": 10000
+}
+```
+
+`server` takes the same shape as a proxy server: a `command` with optional
+`cwd` and `env`, or a `url` with optional `headers`. `${VAR}` references are
+read from the environment. Relative paths are read against the config's folder.
+`--out` writes the `server-report/1` JSON. The exit code is 0 when every case
+passed, 1 when any failed, 2 for a bad config, and 3 when the server could not
+be reached or nothing could be judged.
+
+The scan reads only top-level properties of each `inputSchema`. A pass means the
+server refused that input, not that every input is safe.
+
 ## Troubleshooting
 
 ### Setup and output files

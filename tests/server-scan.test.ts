@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Syed Arman
+import assert from 'node:assert/strict';
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+import { parseServerConfig } from '../packages/sdk/src/server/config.js';
+import { scanCases, scanServer } from '../packages/sdk/src/server/scan.js';
+
+const fixtures = resolve('tests/fixtures/server');
+const servers = {
+  legacy: join(fixtures, 'payments-server.mjs'),
+  modern: join(fixtures, 'discover-server.mjs'),
+} as const;
+const stateScript = join(fixtures, 'state.mjs');
+const cli = resolve('packages/sdk/dist/cli.js');
+
+async function scratch() {
+  const dir = await mkdtemp(join(tmpdir(), 'tracedojo-scan-'));
+  const file = join(dir, 'state.json');
+  execFileSync(process.execPath, [stateScript, 'reset'], {
+    env: { ...process.env, STATE_FILE: file },
+  });
+  return { dir, file };
+}
+
+function config(
+  era: keyof typeof servers,
+  file: string,
+  extra: Record<string, unknown> = {},
+  buggy = false,
+) {
+  return parseServerConfig({
+    schemaVersion: 'server/1',
+    id: 'payments',
+    server: {
+      command: [process.execPath, servers[era]],
+      env: { STATE_FILE: file, ...(buggy ? { BUGGY: '1' } : {}) },
+    },
+    timeoutMs: 3000,
+    ...extra,
+  });
+}
+
+const probe = (file: string) => ({
+  probe: [process.execPath, stateScript, 'probe'],
+  env: { STATE_FILE: file },
+});
+
+const find = (
+  cases: Awaited<ReturnType<typeof scanServer>>['cases'],
+  tool: string,
+  name: string,
+) => {
+  const found = cases.find((c) => c.tool === tool && c.case === name);
+  assert.ok(found, `no case ${tool} ${name} in ${cases.map((c) => `${c.tool} ${c.case}`).join('; ')}`);
+  return found;
+};
+
+test('scan builds bad inputs from an inputSchema', () => {
+  const cases = scanCases({
+    name: 'charge',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        customerId: { type: 'string', minLength: 3 },
+        amount: { type: 'integer', minimum: 1, maximum: 100 },
+        currency: { type: 'string', enum: ['usd', 'eur'] },
+      },
+      required: ['customerId', 'amount'],
+      additionalProperties: false,
+    },
+  });
+  const byName = Object.fromEntries(cases.map((c) => [c.case, c.arguments]));
+  assert.deepEqual(byName['missing required field customerId'], { amount: 1 });
+  assert.deepEqual(byName['missing required field amount'], { customerId: 'xxx' });
+  assert.deepEqual(byName['wrong type amount'], { customerId: 'xxx', amount: 'not-a-number' });
+  assert.deepEqual(byName['wrong type customerId'], { customerId: 12345, amount: 1 });
+  assert.deepEqual(byName['enum violation currency'], {
+    customerId: 'xxx',
+    amount: 1,
+    currency: 'not-in-enum',
+  });
+  assert.deepEqual(byName['extra field'], {
+    customerId: 'xxx',
+    amount: 1,
+    tracedojo_extra_field: true,
+  });
+  assert.deepEqual(byName['below minimum amount'], { customerId: 'xxx', amount: 0 });
+  assert.deepEqual(byName['above maximum amount'], { customerId: 'xxx', amount: 101 });
+  assert.deepEqual(byName['shorter than minLength customerId'], { customerId: 'xx', amount: 1 });
+  // No extra-field case without additionalProperties: false.
+  const open = scanCases({
+    name: 'open',
+    inputSchema: { type: 'object', properties: { q: { type: 'string' } } },
+  });
+  assert.ok(!open.some((c) => c.case === 'extra field'));
+});
+
+for (const era of ['legacy', 'modern'] as const) {
+  test(`scan passes read-only tools on the fixed ${era} server and skips write tools`, async () => {
+    const { dir, file } = await scratch();
+    try {
+      const report = await scanServer(config(era, file));
+      assert.equal(report.server.era, era);
+      assert.equal(report.server.name, 'payments');
+      const failed = report.cases.filter((c) => c.verdict !== 'pass');
+      assert.deepEqual(failed, []);
+      const tools = new Set(report.cases.map((c) => c.tool));
+      for (const tool of ['audit_ping', 'crash_on_bad_type', 'list_charges'])
+        assert.ok(tools.has(tool), tool);
+      assert.ok(!tools.has('charge') && !tools.has('refund'));
+      assert.deepEqual(report.skipped.map((s) => s.tool).sort(), ['charge', 'refund']);
+      const unknownTool = report.cases.find((c) => c.case === 'unknown tool');
+      assert.ok(unknownTool && unknownTool.verdict === 'pass');
+      const unknownMethod = report.cases.find((c) => c.case === 'unknown method');
+      assert.ok(unknownMethod && unknownMethod.verdict === 'pass');
+      assert.match(unknownMethod.reason, /-32601/);
+      const missing = find(report.cases, 'crash_on_bad_type', 'missing required field count');
+      assert.ok(missing.sent && JSON.stringify(missing.sent).includes('"arguments":{}'));
+      assert.ok(missing.reply);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test(`scan catches a crash on bad input on the buggy ${era} server and keeps going`, async () => {
+    const { dir, file } = await scratch();
+    try {
+      const report = await scanServer(config(era, file, {}, true));
+      const crash = find(report.cases, 'crash_on_bad_type', 'wrong type count');
+      assert.equal(crash.verdict, 'fail');
+      assert.match(crash.reason, /^crash: .*exited with code 1/);
+      assert.equal(crash.reply, undefined);
+      assert.ok(crash.sent);
+      // The scan restarts the server, so later tools still get checked.
+      assert.equal(find(report.cases, 'list_charges', 'extra field').verdict, 'pass');
+      assert.equal(report.cases.find((c) => c.case === 'unknown method')?.verdict, 'pass');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+test('scan catches a write on rejected input only with allowWrites and a probe', async () => {
+  const { dir, file } = await scratch();
+  try {
+    const withProbe = await scanServer(
+      config('legacy', file, { allowWrites: true, state: probe(file) }, true),
+    );
+    const wrote = find(withProbe.cases, 'refund', 'missing required field amount');
+    assert.equal(wrote.verdict, 'fail');
+    assert.match(wrote.reason, /^wrote on rejected input: /);
+    assert.deepEqual((wrote.stateBefore as { refunds: unknown[] }).refunds.length + 1,
+      (wrote.stateAfter as { refunds: unknown[] }).refunds.length);
+
+    // Without a probe nothing can see the write: the refund cases pass on the reply alone.
+    const noProbe = await scanServer(config('legacy', file, { allowWrites: true }, true));
+    assert.equal(find(noProbe.cases, 'refund', 'missing required field amount').verdict, 'pass');
+
+    // Without allowWrites, refund is never called.
+    const before = JSON.parse(await readFile(file, 'utf8'));
+    const safe = await scanServer(config('legacy', file, { state: probe(file) }, true));
+    assert.ok(!safe.cases.some((c) => c.tool === 'refund'));
+    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), before);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('scan passes write tools on the fixed server with a probe', async () => {
+  const { dir, file } = await scratch();
+  try {
+    const report = await scanServer(
+      config('modern', file, { allowWrites: true, state: probe(file) }),
+    );
+    assert.deepEqual(report.cases.filter((c) => c.verdict !== 'pass'), []);
+    const refund = find(report.cases, 'refund', 'below minimum amount');
+    assert.deepEqual(refund.stateBefore, refund.stateAfter);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('scan flags accepted bad input and a hang', async () => {
+  const { dir, file } = await scratch();
+  try {
+    // Declare a schema the server does not enforce: the fixture ignores maximum.
+    const script = join(dir, 'lenient.mjs');
+    await writeFile(
+      script,
+      `import { createInterface } from 'node:readline';
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+const tools = [
+  { name: 'echo', inputSchema: { type: 'object', properties: { n: { type: 'integer', maximum: 5 } }, required: ['n'] }, annotations: { readOnlyHint: true } },
+  { name: 'stall', inputSchema: { type: 'object', properties: { n: { type: 'integer' } }, required: ['n'] }, annotations: { readOnlyHint: true } },
+];
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  if (method === 'initialize') return send({ jsonrpc: '2.0', id, result: { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'lenient' } } });
+  if (method === 'tools/list') return send({ jsonrpc: '2.0', id, result: { tools } });
+  if (method === 'tools/call' && params.name === 'echo') return send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'ok' }] } });
+  if (method === 'tools/call' && params.name === 'stall') return;
+  send({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found' } });
+});
+`,
+    );
+    const report = await scanServer(
+      parseServerConfig({
+        schemaVersion: 'server/1',
+        id: 'lenient',
+        server: { command: [process.execPath, script] },
+        timeoutMs: 300,
+      }),
+    );
+    const accepted = find(report.cases, 'echo', 'above maximum n');
+    assert.equal(accepted.verdict, 'fail');
+    assert.match(accepted.reason, /^accepted bad input: /);
+    const hang = find(report.cases, 'stall', 'wrong type n');
+    assert.equal(hang.verdict, 'fail');
+    assert.match(hang.reason, /^hang: no reply within 300 ms/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+const run = (args: string[], env: NodeJS.ProcessEnv = {}) =>
+  new Promise<{ code: number | null; out: string; err: string }>((done) => {
+    const child = execFile(
+      process.execPath,
+      [cli, ...args],
+      { env: { ...process.env, ...env } },
+      (_error, stdout, stderr) => done({ code: child.exitCode, out: stdout, err: stderr }),
+    );
+  });
+
+test('tracedojo server scan runs from a config, a command or a URL', async () => {
+  const { dir, file } = await scratch();
+  let http: ReturnType<typeof spawn> | undefined;
+  try {
+    // Config file: relative probe cwd and server command read against the config's folder.
+    const path = join(dir, 'server.json');
+    await writeFile(
+      path,
+      JSON.stringify({
+        schemaVersion: 'server/1',
+        id: 'payments',
+        server: { command: [process.execPath, servers.legacy], env: { STATE_FILE: file, BUGGY: '1' } },
+        allowWrites: true,
+        state: { probe: [process.execPath, stateScript, 'probe'], env: { STATE_FILE: file } },
+        timeoutMs: 3000,
+      }),
+    );
+    const out = join(dir, 'report.json');
+    const fromConfig = await run(['server', 'scan', path, '--out', out]);
+    assert.equal(fromConfig.code, 1, fromConfig.err);
+    assert.match(fromConfig.out, /FAIL\s+scan crash_on_bad_type wrong type count/);
+    assert.match(fromConfig.out, /crash: /);
+    assert.match(fromConfig.out, /wrote on rejected input: /);
+    const saved = JSON.parse(await readFile(out, 'utf8'));
+    assert.equal(saved.schemaVersion, 'server-report/1');
+    assert.equal(saved.id, 'payments');
+
+    // Quick start with no config: read-only tools only, writes skipped.
+    const quick = await run(['server', 'scan', '--', process.execPath, servers.modern], {
+      STATE_FILE: file,
+    });
+    assert.equal(quick.code, 0, quick.err + quick.out);
+    assert.match(quick.out, /PASS\s+scan list_charges/);
+    assert.match(quick.out, /Skipped write tools .*charge, refund/);
+
+    // --url against the HTTP fixture.
+    http = spawn(process.execPath, [servers.modern, '--http', '0'], {
+      env: { ...process.env, STATE_FILE: file },
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    const url = await new Promise<string>((done) => {
+      let text = '';
+      http!.stdout!.on('data', (chunk: Buffer) => {
+        text += chunk.toString();
+        const match = /listening (http:\S+)/.exec(text);
+        if (match) done(match[1]!);
+      });
+    });
+    const remote = await run(['server', 'scan', '--url', url]);
+    assert.equal(remote.code, 0, remote.err + remote.out);
+    assert.match(remote.out, /\(modern, 2026-07-28\)/);
+
+    const bad = await run(['server', 'scan']);
+    assert.equal(bad.code, 2);
+    assert.match(bad.err, /tracedojo server scan/);
+  } finally {
+    http?.kill();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

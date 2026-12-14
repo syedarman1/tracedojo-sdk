@@ -140,6 +140,18 @@ Anthropic messages transcript. `replay` runs the recorded calls in one step;
 `import` generates a runnable playback adapter with observed tool signatures and
 review TODOs — a starting point for a real test, not a test of your agent by itself.
 
+## Test your MCP server
+
+```sh
+npx tracedojo@0.8.5 server scan -- node server.mjs
+```
+
+Sends invalid input to every read-only tool, plus an unknown tool and an
+unknown method, and prints each input, the reply and the verdict: pass, crash,
+hang, accepted bad input, or (with a state probe and `"allowWrites": true` in a
+sandbox) wrote on rejected input. See
+[Test your MCP server](https://tracedojo.com/docs#test-your-mcp-server).
+
 ## Real-model evidence
 
 We ran our model-backed booking agent through the suite. One of three stale-read
