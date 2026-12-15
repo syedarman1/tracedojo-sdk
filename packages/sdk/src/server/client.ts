@@ -213,7 +213,7 @@ export class McpClient {
           pending.settle(
             closing
               ? { kind: 'closed', sent: pending.sent }
-              : { kind: 'crash', sent: pending.sent, detail: this.#dead!, stderr: errorLine(this.#stderr)?.slice(0, 500) },
+              : { kind: 'crash', sent: pending.sent, detail: this.#dead!, stderr: errorLine(this.#shownStderr())?.slice(0, 500) },
           );
         }
       };
@@ -239,8 +239,8 @@ export class McpClient {
             done();
           });
         });
-      const lines = stderrLines(this.#stderr);
-      const cause = errorLine(this.#stderr);
+      const lines = stderrLines(this.#shownStderr());
+      const cause = errorLine(this.#shownStderr());
       const last = lines.slice(-5);
       // A stack trace ends with frames; keep the line that says what went wrong.
       const tail = [...(cause && !last.includes(cause) ? [cause, '...'] : []), ...last].map(
@@ -250,6 +250,18 @@ export class McpClient {
         error.message += `\nLast lines the server wrote to stderr:\n${tail.join('\n')}`;
       throw error;
     }
+  }
+
+  /**
+   * The server's stderr with the config's env values replaced by their names,
+   * so a secret the server prints as it dies does not reach a terminal or report.
+   */
+  #shownStderr(): string {
+    const env = 'command' in this.spec ? (this.spec.env ?? {}) : {};
+    let text = this.#stderr;
+    for (const [name, value] of Object.entries(env).sort((a, b) => b[1].length - a[1].length))
+      if (value.length >= 4) text = text.split(value).join(`[${name}]`);
+    return text;
   }
 
   /** Why a server command could not start, naming only the program, never its arguments. */
