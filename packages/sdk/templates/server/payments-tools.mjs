@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Syed Arman
-// The payments app shared by both fixture servers. State lives in STATE_FILE.
+// The payments app shared by both fixture servers. State lives in the file
+// STATE_FILE names, or payments-state.json in the folder it runs from.
 // BUGGY=1 turns on the bugs the server checks should catch.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
-const file = process.env.STATE_FILE;
+const file = process.env.STATE_FILE || 'payments-state.json';
 const buggy = process.env.BUGGY === '1';
-const load = () => JSON.parse(readFileSync(file, 'utf8'));
+const load = () =>
+  existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { charges: [], refunds: [], audit: 0 };
 const save = (state) => writeFileSync(file, JSON.stringify(state));
 
 export const tools = [
