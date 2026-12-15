@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Syed Arman
 // `node state.mjs reset` empties the payments state; `node state.mjs probe` prints it.
-import { readFileSync, writeFileSync } from 'node:fs';
+// The state is the file STATE_FILE names, or payments-state.json in the folder this runs from.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
-const file = process.env.STATE_FILE;
-if (!file) {
-  process.stderr.write('Set STATE_FILE.\n');
-  process.exit(2);
-}
-if (process.argv[2] === 'reset')
-  writeFileSync(file, JSON.stringify({ charges: [], refunds: [], audit: 0 }));
-else if (process.argv[2] === 'probe') process.stdout.write(readFileSync(file, 'utf8'));
+const file = process.env.STATE_FILE || 'payments-state.json';
+const empty = JSON.stringify({ charges: [], refunds: [], audit: 0 });
+if (process.argv[2] === 'reset') writeFileSync(file, empty);
+else if (process.argv[2] === 'probe') process.stdout.write(existsSync(file) ? readFileSync(file, 'utf8') : empty);
 else {
   process.stderr.write('Use: node state.mjs <probe|reset>\n');
   process.exit(2);

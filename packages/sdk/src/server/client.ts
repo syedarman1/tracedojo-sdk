@@ -35,7 +35,7 @@ export type Outcome =
   /** No answer within the timeout. */
   | { kind: 'hang'; sent: Message; timeoutMs: number }
   /** The server process exited, or the connection broke or was refused. */
-  | { kind: 'crash'; sent: Message; detail: string }
+  | { kind: 'crash'; sent: Message; detail: string; stderr?: string }
   /** This client closed the connection before the answer came. */
   | { kind: 'closed'; sent: Message }
   /** An HTTP response came back without a JSON-RPC answer to this request. */
@@ -213,7 +213,7 @@ export class McpClient {
           pending.settle(
             closing
               ? { kind: 'closed', sent: pending.sent }
-              : { kind: 'crash', sent: pending.sent, detail: this.#dead! },
+              : { kind: 'crash', sent: pending.sent, detail: this.#dead!, stderr: errorLine(this.#stderr)?.slice(0, 500) },
           );
         }
       };
@@ -239,12 +239,13 @@ export class McpClient {
             done();
           });
         });
-      const tail = this.#stderr
-        .split(/\r?\n/)
-        .map((line) => line.trimEnd())
-        .filter(Boolean)
-        .slice(-5)
-        .map((line) => `  ${line.slice(0, 500)}`);
+      const lines = stderrLines(this.#stderr);
+      const cause = errorLine(this.#stderr);
+      const last = lines.slice(-5);
+      // A stack trace ends with frames; keep the line that says what went wrong.
+      const tail = [...(cause && !last.includes(cause) ? [cause, '...'] : []), ...last].map(
+        (line) => `  ${line.slice(0, 500)}`,
+      );
       if (tail.length && error instanceof Error)
         error.message += `\nLast lines the server wrote to stderr:\n${tail.join('\n')}`;
       throw error;
@@ -562,4 +563,17 @@ export function describe(outcome: Outcome): string {
     case 'bad_reply':
       return `HTTP ${outcome.status} without a JSON-RPC reply`;
   }
+}
+
+const stderrLines = (text: string) =>
+  text
+    .split(/\r?\n/)
+    .map((line) => line.trimEnd())
+    .filter(Boolean);
+
+/** The line of a server's stderr that names the error: the last "SomeError: message", else the last line. */
+function errorLine(text: string): string | undefined {
+  const lines = stderrLines(text);
+  const named = [...lines].reverse().find((line) => /(Error|Exception)\b[^:]*:\s*\S/.test(line));
+  return (named ?? lines.at(-1))?.trim();
 }

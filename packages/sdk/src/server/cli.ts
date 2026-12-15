@@ -23,6 +23,10 @@ const handlers: Record<string, ServerHandler> = {
 };
 
 export async function runServerCli(argv: string[]): Promise<number> {
+  if (argv[0] === '--help' || argv[0] === '-h') {
+    console.log(serverUsage);
+    return 0;
+  }
   const handler = handlers[argv[0] ?? ''];
   if (!handler || !Object.hasOwn(handlers, argv[0]!)) {
     console.error(serverUsage);

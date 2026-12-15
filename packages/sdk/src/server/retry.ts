@@ -566,6 +566,10 @@ export const runRetry: ServerHandler = async (argv) => {
   let path: string;
   let out: string | undefined;
   let config: ServerConfig;
+  if (argv.includes('--help') || argv.includes('-h')) {
+    console.log(retryUsage);
+    return 0;
+  }
   try {
     const { positionals, values } = parseArgs({
       args: argv,

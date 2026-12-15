@@ -291,3 +291,11 @@ def test_a_report_with_control_checks_says_python_cannot_read_it(tmp_path: Path)
             "This file uses invariants (matches_control or extra_calls), which the Python "
             "package does not read yet. Use the JavaScript CLI for it: npx tracedojo."
         ), name
+
+
+def test_server_commands_point_to_the_javascript_cli(tmp_path: Path):
+    for args in (("server", "demo"), ("server", "scan", "--", "node", "server.mjs"), ("server",)):
+        result = cli(*args, cwd=tmp_path)
+        assert result.returncode == 2
+        assert "The server checks run in the JavaScript CLI: npx tracedojo server" in result.stderr
+        assert "Unknown command" not in result.stderr

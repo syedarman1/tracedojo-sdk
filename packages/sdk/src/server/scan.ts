@@ -248,7 +248,10 @@ function judge(outcome: Outcome, what: string, expect: Expect): Pick<ServerCase,
     case 'hang':
       return { verdict: 'fail', reason: `hang: ${describe(outcome)} for ${what}.` };
     case 'crash':
-      return { verdict: 'fail', reason: `crash: ${describe(outcome)} This input took the server down.` };
+      return {
+        verdict: 'fail',
+        reason: `crash: ${describe(outcome)} This input took the server down.${outcome.stderr ? ` The server wrote: ${outcome.stderr}` : ''}`,
+      };
     case 'bad_reply':
       return outcome.status >= 500
         ? { verdict: 'fail', reason: `crash: HTTP ${outcome.status} without a JSON-RPC reply, so the server threw instead of returning an error.` }
@@ -545,6 +548,14 @@ export const runScan: ServerHandler = async (argv) => {
   let args: ReturnType<typeof parseScanArgs>;
   let config: ServerConfig;
   let baseDir = process.cwd();
+  if (argv.includes('--help') || argv.includes('-h')) {
+    const dash = argv.indexOf('--');
+    const help = Math.max(argv.indexOf('--help'), argv.indexOf('-h'));
+    if (dash < 0 || help < dash) {
+      console.log(scanUsage);
+      return 0;
+    }
+  }
   try {
     args = parseScanArgs(argv);
     if (args.configPath) {

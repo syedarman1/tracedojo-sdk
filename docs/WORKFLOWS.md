@@ -541,6 +541,11 @@ them `modern` (spec 2026-07-28, which starts with `server/discover`) and `legacy
 (spec 2025-11-25 and earlier, which start with the `initialize` handshake). It
 detects which one your server uses. None of these checks need a model.
 
+Start with `npx tracedojo@0.9.0 server demo`: it needs no setup and shows a
+failing and a passing server in a few seconds. The server checks run in the
+JavaScript CLI and need Node.js, but they test any MCP server, whatever
+language it is written in. The Python package does not include them.
+
 | Command                  | What it checks                                         |
 | ------------------------ | ------------------------------------------------------ |
 | `tracedojo server scan`  | Bad input gets an error, not a crash, hang, or write   |
@@ -622,7 +627,15 @@ server may have refused the base input rather than the case.
 
 The built base input uses placeholders such as `"x"`, which many real tools
 refuse: they need a path that exists, a real URL, or an ID. Give those tools a
-valid input under `scan.tools`, and every case breaks one rule of yours instead:
+valid input under `scan.tools`, and every case breaks one rule of yours instead.
+This example scans the official filesystem server on a folder made for it:
+
+```sh
+mkdir -p /tmp/sandbox && echo hello > /tmp/sandbox/a.txt
+npx tracedojo@0.9.0 server scan files.json
+```
+
+`files.json`:
 
 ```json
 {
@@ -638,7 +651,9 @@ valid input under `scan.tools`, and every case breaks one rule of yours instead:
 }
 ```
 
-Fields you leave out are still built from the schema. A name the server does
+The two tools named here now get real verdicts. The server's other read-only
+tools are still inconclusive until you give them inputs too, so this run exits
+3. Fields you leave out are still built from the schema. A name the server does
 not list is an error (exit 2) that prints the server's tool names. The
 "could not build a valid input" reason names the tool to add. A valid call
 that gets no reply within `timeoutMs` is inconclusive, not a hang, since the
@@ -693,11 +708,13 @@ purpose and reads your real state to see what happened.
 npx tracedojo@0.9.0 server retry server.json --out .tracedojo/retry-report.json
 ```
 
+`server.json`, here for the payments server bundled with the package:
+
 ```json
 {
   "schemaVersion": "server/1",
   "id": "payments",
-  "server": { "command": ["node", "payments-server.mjs"], "env": { "DB_URL": "${TEST_DB_URL}" } },
+  "server": { "command": ["node", "payments-server.mjs"] },
   "state": { "reset": ["node", "state.mjs", "reset"], "probe": ["node", "state.mjs", "probe"] },
   "retry": {
     "tools": {
@@ -709,6 +726,26 @@ npx tracedojo@0.9.0 server retry server.json --out .tracedojo/retry-report.json
   }
 }
 ```
+
+To run this example as it is, install the package and copy the bundled server
+next to `server.json`:
+
+```sh
+npm install --save-dev --save-exact @tracedojo/sdk@0.9.0
+cp node_modules/@tracedojo/sdk/templates/server/*.mjs .
+npx tracedojo server retry server.json
+BUGGY=1 npx tracedojo server retry server.json
+```
+
+The first run passes. With `BUGGY=1` the server ignores the `idempotencyKey`
+and both retries fail. The bundled server keeps its state in
+`payments-state.json` in the folder it runs from, or in the file `STATE_FILE`
+names. For your own server, change `command`, pass what it needs in `env`
+(for example `"env": { "DB_URL": "${TEST_DB_URL}" }`, read from your
+environment), and point `state.reset` and `state.probe` at your test database.
+
+A report is saved even when a run is inconclusive, so after fixing a setup
+problem pass a new `--out` path or delete the old file.
 
 `server` takes the same shape as in the scan. `state.reset` and `state.probe` work
 as they do for the proxy: argument arrays run without a shell from the config file's folder,

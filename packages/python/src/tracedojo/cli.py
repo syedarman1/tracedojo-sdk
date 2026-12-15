@@ -584,6 +584,11 @@ def _run(argv: Sequence[str]) -> int:
         "test": {"config", "adapter", "out", "trials", "summary", "commit"},
         "demo": {"out"},
     }
+    if command == "server":
+        raise TracedojoError(
+            "The server checks run in the JavaScript CLI: npx tracedojo server <scan|retry|demo>. "
+            "They test any MCP server, whatever language it is written in."
+        )
     if command not in allowed_by_command:
         raise TracedojoError("Unknown command. See --help.")
     if given - allowed_by_command[command] or len(positionals) != 1:
