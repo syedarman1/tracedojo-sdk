@@ -85,3 +85,38 @@ test('--help prints usage and exits 0 for server, scan and retry', async (t) => 
   }
   assert.equal((await run(['server'], dir)).code, 2);
 });
+
+test('a config secret the server prints as it dies stays out of the terminal and the report', async (t) => {
+  const dir = await copied(t);
+  await writeFile(
+    join(dir, 'leaky.mjs'),
+    `import { createInterface } from 'node:readline';
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const m = JSON.parse(line);
+  const send = (result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }) + '\\n');
+  if (process.env.FAIL_AT_START) throw new Error('bad url postgres://admin:' + process.env.DB_PASS + '@db/prod');
+  if (m.method === 'initialize') send({ protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'leaky', version: '1' } });
+  else if (m.method === 'tools/list') send({ tools: [{ name: 'get', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } }] });
+  else if (m.method === 'tools/call') throw new Error('connect failed: postgres://admin:' + process.env.DB_PASS + '@db/prod');
+});
+`,
+  );
+  const config = (extra: object) =>
+    JSON.stringify({
+      schemaVersion: 'server/1',
+      id: 'leaky',
+      server: { command: ['node', 'leaky.mjs'], env: { DB_PASS: '${DB_PASS}', ...extra } },
+    });
+  await writeFile(join(dir, 'leaky.json'), config({}));
+  const crashed = await run(['server', 'scan', 'leaky.json', '--out', 'report.json'], dir, { DB_PASS: 'hunter2secret' });
+  assert.equal(crashed.code, 1);
+  assert.match(crashed.out, /The server wrote: Error: connect failed: postgres:\/\/admin:\[DB_PASS\]@db\/prod/);
+  assert.doesNotMatch(crashed.out + crashed.err, /hunter2secret/);
+  assert.doesNotMatch(await readFile(join(dir, 'report.json'), 'utf8'), /hunter2secret/);
+
+  await writeFile(join(dir, 'leaky.json'), config({ FAIL_AT_START: '1' }));
+  const failed = await run(['server', 'scan', 'leaky.json'], dir, { DB_PASS: 'hunter2secret' });
+  assert.equal(failed.code, 2);
+  assert.match(failed.err, /bad url postgres:\/\/admin:\[DB_PASS\]@db\/prod/);
+  assert.doesNotMatch(failed.out + failed.err, /hunter2secret/);
+});
