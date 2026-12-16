@@ -610,8 +610,16 @@ A refusal only counts when it is about the input. A server that answers every
 call with 401 because the scan has no token would otherwise pass everything,
 so those cases are inconclusive and the reason names the status or error code.
 
-Every verdict prints the exact message sent, the reply, and the reason, so you
-can check it by hand. There is no overall score. After a crash or a hang the
+Every pass and fail prints the exact message sent, the reply, and the reason,
+so you can check it by hand. An inconclusive case that never sent its bad input
+prints the reason alone, and for "could not build a valid input" that reason
+quotes the input tried and the server's answer. There is no overall score.
+
+A pass means the server refused that call. It does not prove the refusal was
+about the broken field. If a tool takes an `action` or a mode, a field that
+only one action reads may be refused because of the action the scan chose, so
+give the tool `scan.tools` arguments that use that field and read the reply
+on the cases that matter to you. After a crash or a hang the
 scan starts the server again and carries on, so one bad field does not hide
 the rest. A server reached with `--url` is not TraceDojo's to start: if a case
 takes it down, that case fails, the cases after it are inconclusive, and the
@@ -771,6 +779,11 @@ as they do for the proxy: argument arrays run without a shell from the config fi
 and the probe prints one JSON object of at most 100 KB. Point them and the server
 at a test database or sandbox account, never production. `timeoutMs` (default
 10000) is how long a call may take.
+
+The check sees only what the probe prints. Have the probe print everything the
+write can touch: the rows it creates and also any event, history, audit or
+outbox table it appends to. A probe that prints one status field will pass a
+retry that left that field alone and wrote a second event row.
 
 For each tool in `retry.tools`, with the exact `arguments` you give, the check runs
 three times from a fresh reset. A stdio server is restarted each time. An HTTP
