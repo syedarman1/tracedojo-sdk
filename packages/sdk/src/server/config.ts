@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { describeIssues } from '../issues.js';
 import { boundedJson } from '../schema.js';
 import { proxyServerSchema } from '../proxy/config.js';
+import { JSON_POINTER } from '../pointer.js';
 
 const name = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/);
 /** MCP tool names allow dots and slashes, unlike report names. */
@@ -17,7 +18,7 @@ const cwd = z.string().min(1).max(4000).optional();
 const pointer = z
   .string()
   .max(500)
-  .regex(/^(?:\/(?:[^~]|~[01])*)*$/, 'Use a JSON pointer such as /charges/0/id.');
+  .regex(JSON_POINTER, 'Use a JSON pointer such as /charges/0/id.');
 const pointers = z.array(pointer).min(1).max(100);
 
 /** A server check: scan a server's tools with bad input, or check that retried writes apply once. */

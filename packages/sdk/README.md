@@ -4,8 +4,8 @@
 
 The booking succeeded. The response timed out. Your agent booked it again.
 
-TraceDojo makes your agent's tools fail on purpose — lost confirmations,
-duplicate deliveries, stale reads, injected instructions — and then checks what
+TraceDojo makes your agent's tools fail on purpose: lost confirmations,
+duplicate deliveries, stale reads, injected instructions. Then it checks what
 actually changed in your application's state, not what the agent claimed.
 
 [![npm](https://img.shields.io/npm/v/@tracedojo/sdk)](https://www.npmjs.com/package/@tracedojo/sdk)
@@ -174,7 +174,7 @@ Reads LangSmith exports, OpenTelemetry traces (OTLP JSON with GenAI or
 OpenInference tool spans), and raw JSON: a list of tool calls or an OpenAI or
 Anthropic messages transcript. `replay` runs the recorded calls in one step;
 `import` generates a runnable playback adapter with observed tool signatures and
-review TODOs — a starting point for a real test, not a test of your agent by itself.
+review TODOs. It is a starting point for a real test, not a test of your agent by itself.
 
 ## Real-model evidence
 
@@ -197,7 +197,8 @@ trusted code, not a sandbox. Read the full
 - [Setup guide](https://tracedojo.com/docs) · [Demos](https://tracedojo.com/demos) ·
   [Full CLI reference](https://github.com/syedarman1/tracedojo-sdk/blob/main/docs/WORKFLOWS.md)
 - Optional hosted dashboard for saving and comparing reports: [tracedojo.com](https://tracedojo.com)
-- Bugs and feature requests: [open an issue](https://github.com/syedarman1/tracedojo-sdk/issues)
+- Bugs: [open an issue](https://github.com/syedarman1/tracedojo-sdk/issues). Security reports: see [SECURITY.md](https://github.com/syedarman1/tracedojo-sdk/blob/main/SECURITY.md).
+- Status: feature complete. The project gets bug and security fixes, not new features.
 
 The SDK, launcher, and starter templates are Apache-2.0. The hosted dashboard is
 proprietary and is not included in this package.

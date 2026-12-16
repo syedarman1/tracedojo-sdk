@@ -113,7 +113,7 @@ tracedojo init
 `init` has two starters: `booking` (the default) and `scripted-model`
 (`tracedojo init --template scripted-model`, an OpenAI-client agent that needs
 no key). The service simulations, `matrix`, and `proxy` are in the JavaScript
-SDK only for now.
+SDK only.
 
 Or from Python:
 

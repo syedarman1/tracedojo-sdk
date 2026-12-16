@@ -1,6 +1,6 @@
 # TraceDojo
 
-A booking succeeds. Its confirmation times out. Your agent retries—and books twice.
+A booking succeeds. Its confirmation times out. Your agent retries and books twice.
 
 TraceDojo reproduces that failure, shows what actually changed, and checks the fix.
 

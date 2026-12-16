@@ -2,6 +2,7 @@
 // Copyright 2026 Syed Arman
 
 import { z } from 'zod';
+import { JSON_POINTER } from './pointer.js';
 
 export type Json =
   null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -19,7 +20,7 @@ const object = z.record(z.string(), z.json());
 const pointer = z
   .string()
   .max(500)
-  .regex(/^(?:\/(?:[^~]|~[01])*)*$/);
+  .regex(JSON_POINTER);
 
 /** Validate before recursive schemas, cloning, or hashing untrusted JSON. */
 export function boundedJson(value: unknown, maxBytes = 5_000_000): void {
