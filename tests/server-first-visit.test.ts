@@ -29,7 +29,7 @@ async function copied(t: { after(fn: () => Promise<void>): void }) {
 /** The retry config in docs/WORKFLOWS.md, read from the page so the two cannot drift. */
 async function docsRetryConfig(): Promise<string> {
   const docs = await readFile(resolve('docs/WORKFLOWS.md'), 'utf8');
-  const block = docs.match(/`server\.json`, here for the payments server bundled with the package:\n\n```json\n([\s\S]*?)\n```/);
+  const block = docs.match(/the payments server bundled with the package:\n\n```json\n([\s\S]*?)\n```/);
   assert.ok(block, 'the docs retry example is missing');
   return block[1]!;
 }

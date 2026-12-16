@@ -552,6 +552,10 @@ language it is written in. The Python package does not include them.
 | `tracedojo server retry` | A retried write applies once                           |
 | `tracedojo server demo`  | The retry check on a bundled payments server           |
 
+Run them as `npx tracedojo@0.9.1 server ...`, as the examples below do. The bare
+`tracedojo` name works only where the package is installed, through `npx
+tracedojo` or an npm script.
+
 Scan and retry read the same `server/1` config. Both write a `server-report/1`
 JSON file with `--out`, creating its folder; like `test` and `proxy`, they never
 overwrite an existing file and stop before running if it is there. Both use the
@@ -567,12 +571,21 @@ servers list ([Generate proxy scenarios from your live servers](#generate-proxy-
 ### Scan for bad input
 
 `tracedojo server scan` sends invalid input to every tool and checks that the
-server says no without falling over. It needs no model and no config to start:
+server says no without falling over. It needs no model and no config to start.
+This one runs as it is, against the official memory server:
 
 ```sh
-npx tracedojo@0.9.1 server scan -- node server.mjs
-npx tracedojo@0.9.1 server scan --url http://127.0.0.1:3000/mcp
-npx tracedojo@0.9.1 server scan dojo/server.json --out .tracedojo/scan.json
+npx tracedojo@0.9.1 server scan -- npx -y @modelcontextprotocol/server-memory
+```
+
+For your own server, use one of these three forms. The names in them are
+placeholders: put your start command after `--`, your server's address after
+`--url`, or the path to a config file you have written.
+
+```text
+npx tracedojo@0.9.1 server scan -- <your server command>
+npx tracedojo@0.9.1 server scan --url <your server URL>
+npx tracedojo@0.9.1 server scan <config.json> --out .tracedojo/scan.json
 ```
 
 For each tool it reads the `inputSchema` and builds inputs that break one rule
@@ -628,14 +641,8 @@ server may have refused the base input rather than the case.
 The built base input uses placeholders such as `"x"`, which many real tools
 refuse: they need a path that exists, a real URL, or an ID. Give those tools a
 valid input under `scan.tools`, and every case breaks one rule of yours instead.
-This example scans the official filesystem server on a folder made for it:
-
-```sh
-mkdir -p /tmp/sandbox && echo hello > /tmp/sandbox/a.txt
-npx tracedojo@0.9.1 server scan files.json
-```
-
-`files.json`:
+This example scans the official filesystem server on a folder made for it.
+First save this as `files.json`:
 
 ```json
 {
@@ -651,6 +658,13 @@ npx tracedojo@0.9.1 server scan files.json
 }
 ```
 
+Then make the folder and run the scan:
+
+```sh
+mkdir -p /tmp/sandbox && echo hello > /tmp/sandbox/a.txt
+npx tracedojo@0.9.1 server scan files.json
+```
+
 The two tools named here now get real verdicts. The server's other read-only
 tools are still inconclusive until you give them inputs too, so this run exits
 3. Fields you leave out are still built from the schema. A name the server does
@@ -662,13 +676,18 @@ no reply is still a hang.
 
 With valid inputs for the tools that need them, the official reference servers
 `everything`, `memory`, `filesystem`, `time` and `git` scan with no failures.
-`npm run real-servers` in the TraceDojo repository repeats that run.
+`npm run real-servers` repeats that run, in a clone of the
+[tracedojo-sdk repository](https://github.com/syedarman1/tracedojo-sdk) only.
 
 If the config has a `state.reset`, the scan runs it once before the server
 starts. It never resets again: a write case the server accepts, under
 `allowWrites`, leaves its write in the state, so point the config at a sandbox.
 If every tool the server lists is skipped, the scan says "No listed tool was
 scanned" and exits 3, even when the unknown tool and unknown method cases pass.
+
+A fuller config for your own server looks like this. It shows the fields and
+will not run as pasted: `server.mjs`, the probe script and the `SANDBOX_DB`
+variable stand for yours.
 
 ```json
 {
@@ -704,11 +723,9 @@ to resend after a dropped stream. If your server does not dedupe, every retry is
 second charge, booking, or email. `tracedojo server retry` makes those retries on
 purpose and reads your real state to see what happened.
 
-```sh
-npx tracedojo@0.9.1 server retry server.json --out .tracedojo/retry-report.json
-```
-
-`server.json`, here for the payments server bundled with the package:
+The check needs a config that names the write tool, its exact arguments, and
+how to reset and read your state. Save this as `server.json`. It is written for
+the payments server bundled with the package:
 
 ```json
 {
@@ -727,8 +744,8 @@ npx tracedojo@0.9.1 server retry server.json --out .tracedojo/retry-report.json
 }
 ```
 
-To run this example as it is, install the package and copy the bundled server
-next to `server.json`:
+Then install the package, copy the bundled server next to `server.json`, and
+run the check:
 
 ```sh
 npm install --save-dev --save-exact @tracedojo/sdk@0.9.1
@@ -736,6 +753,8 @@ cp node_modules/@tracedojo/sdk/templates/server/*.mjs .
 npx tracedojo server retry server.json
 BUGGY=1 npx tracedojo server retry server.json
 ```
+
+Add `--out .tracedojo/retry-report.json` to save the report.
 
 The first run passes. With `BUGGY=1` the server ignores the `idempotencyKey`
 and both retries fail. The bundled server keeps its state in
