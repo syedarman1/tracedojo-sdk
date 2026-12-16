@@ -3,13 +3,19 @@
 // The payments app shared by both fixture servers. State lives in the file
 // STATE_FILE names, or payments-state.json in the folder it runs from.
 // BUGGY=1 turns on the bugs the server checks should catch.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 
 const file = process.env.STATE_FILE || 'payments-state.json';
 const buggy = process.env.BUGGY === '1';
 const load = () =>
   existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { charges: [], refunds: [], audit: 0 };
-const save = (state) => writeFileSync(file, JSON.stringify(state));
+// Write to a temporary file and rename it, so a probe that reads the state
+// mid-write sees the old file or the new one, never half of one.
+const save = (state) => {
+  const next = `${file}.${process.pid}.tmp`;
+  writeFileSync(next, JSON.stringify(state));
+  renameSync(next, file);
+};
 
 export const tools = [
   {
