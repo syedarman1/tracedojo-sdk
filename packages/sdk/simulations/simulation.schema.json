@@ -302,7 +302,7 @@
                           "path": {
                             "type": "string",
                             "maxLength": 500,
-                            "pattern": "^(?:\\/(?:[^~]|~[01])*)*$"
+                            "pattern": "^(?:\\/(?:[^~/]|~[01])*)*$"
                           },
                           "where": {
                             "type": "object",
@@ -334,7 +334,7 @@
                       "path": {
                         "type": "string",
                         "maxLength": 500,
-                        "pattern": "^(?:\\/(?:[^~]|~[01])*)*$"
+                        "pattern": "^(?:\\/(?:[^~/]|~[01])*)*$"
                       },
                       "equals": {
                         "$ref": "#/$defs/__schema9"
@@ -425,7 +425,7 @@
                           "path": {
                             "type": "string",
                             "maxLength": 500,
-                            "pattern": "^(?:\\/(?:[^~]|~[01])*)*$"
+                            "pattern": "^(?:\\/(?:[^~/]|~[01])*)*$"
                           },
                           "where": {
                             "type": "object",
@@ -457,7 +457,7 @@
                       "path": {
                         "type": "string",
                         "maxLength": 500,
-                        "pattern": "^(?:\\/(?:[^~]|~[01])*)*$"
+                        "pattern": "^(?:\\/(?:[^~/]|~[01])*)*$"
                       },
                       "equals": {
                         "$ref": "#/$defs/__schema9"

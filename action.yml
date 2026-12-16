@@ -35,8 +35,8 @@ runs:
   using: composite
   steps:
     - id: test
-      # TraceDojo Action v1.1.0; upgrade this reviewed pin to adopt action fixes.
-      uses: syedarman1/tracedojo-action@4f7fac50e10e615ba1b97e70eb087d617343d617
+      # TraceDojo Action v1.1.1; upgrade this reviewed pin to adopt action fixes.
+      uses: syedarman1/tracedojo-action@9f0475bf86e9e054d5d876f7ce09b366095375c6
       with:
         config: ${{ inputs.config }}
         adapter: ${{ inputs.adapter }}

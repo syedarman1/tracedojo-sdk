@@ -55,7 +55,8 @@ def _fail(message: str = "Invalid input.") -> Any:
 
 
 _NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}", re.ASCII)
-_POINTER = re.compile(r"(?:/(?:[^~]|~[01])*)*", re.DOTALL)
+# A segment cannot hold "/", so each "/" matches one way and a bad pointer fails fast.
+_POINTER = re.compile(r"(?:/(?:[^~/]|~[01])*)*", re.DOTALL)
 _SHA = re.compile(r"[a-f0-9]{40}")
 _HEX64 = re.compile(r"[a-f0-9]{64}")
 _RUN_ID = re.compile(r"run_[a-f0-9-]{36}")

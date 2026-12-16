@@ -49,7 +49,8 @@ const RETRYABLE = new Set([
   'INTERNAL',
 ]);
 const SEPARATORS = ['__', '_', '.', '-', ':', '/'];
-const REFERENCE = /\$\{([^}]*)\}/g;
+// No "{" inside a reference, so a run of unclosed "${" is scanned once, not once each.
+const REFERENCE = /\$\{([^{}]*)\}/g;
 const STEP_REFERENCE = /^steps\.([a-zA-Z0-9][a-zA-Z0-9_-]{0,99})\.result((?:\.[^.]+)*)$/;
 
 function references(value: Json): string[] {

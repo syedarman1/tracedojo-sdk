@@ -4,9 +4,11 @@
 
 The booking succeeded. The response timed out. Your agent booked it again.
 
-TraceDojo makes your agent's tools fail on purpose — lost confirmations,
-duplicate deliveries, stale reads, injected instructions — and then checks what
+TraceDojo makes your agent's tools fail on purpose: lost confirmations,
+duplicate deliveries, stale reads, injected instructions. Then it checks what
 actually changed in your application's state, not what the agent claimed.
+It also checks the other side: whether your MCP server applies a retried
+write once.
 
 [![npm](https://img.shields.io/npm/v/@tracedojo/sdk)](https://www.npmjs.com/package/@tracedojo/sdk)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/syedarman1/tracedojo-sdk/blob/main/packages/sdk/LICENSE)
@@ -38,7 +40,8 @@ installing: `uvx tracedojo@0.9.1 demo`. Python 3.10 or later,
 with a LangGraph adapter (`pip install "tracedojo[langgraph]==0.9.1"`). The Python CLI has
 `demo`, `explain`, `init`, `test`, `compare`, `model-stub`, and `upload`. Its
 `init` has two starters, booking (the default) and scripted-model; the service
-simulations, `matrix`, and `proxy` are JavaScript only for now.
+simulations, `matrix`, and `proxy` are JavaScript only. The MCP server checks
+run in the JavaScript CLI and test a server written in any language.
 
 ## What it catches
 
@@ -89,6 +92,11 @@ inconclusive, not as passes.
 }
 ```
 
+Or skip writing the answer down: `"invariants": true` checks that each faulted
+trial ends with the same state as the no-fault control (`matches_control`) and
+makes at most 3 more tool calls than it did (`extra_calls`). A failure names what
+differs, such as `/charges has 2 items, the control had 1`.
+
 Then:
 
 ```sh
@@ -97,13 +105,16 @@ npx tracedojo init            # starter adapter + workflow
 npx tracedojo test --trials 3
 ```
 
-Ten starter worlds are included — calendar, payments, refunds, CRM, email, files,
-SQL, inventory, subscriptions, webhooks: `npx tracedojo init --template refunds`.
-Fifteen stateful service simulations (Stripe, Slack, GitHub, Gmail, Google Calendar, Postgres, Shopify,
-Zendesk, Jira, HubSpot, Datadog, PagerDuty, Sentry, Salesforce, Twilio) start the same way: `npx tracedojo init --template stripe`.
-Stripe, Google Calendar, Twilio and Postgres also ship fault packs of the errors those services really return, such as Stripe's 429 `lock_timeout`, Calendar's 401 `authError` and Postgres `40001`: add `--fault-pack` to `init`. Combine two for an agent that uses both: `npx tracedojo init --template stripe+slack`. See
-[docs/SIMULATIONS.md](docs/SIMULATIONS.md).
-Or generate a fault matrix from your declared tools: `npx tracedojo matrix`.
+`npx tracedojo templates` lists 28 ready-made starters: 15 service simulations
+(Stripe, Slack, GitHub, Gmail, Google Calendar, HubSpot, Jira, PagerDuty,
+Postgres, Salesforce, Sentry, Shopify, Twilio, Zendesk and Datadog), 10 generic worlds
+such as refunds and inventory, and 3 fault drills. Stripe, Google Calendar,
+Twilio and Postgres have fault packs of their own real errors:
+`npx tracedojo init --template postgres --fault-pack`. Or generate a fault matrix
+from your declared tools: `npx tracedojo matrix`. Testing a real agent through
+the proxy? `npx tracedojo matrix dojo/proxy.json --discover` reads the tools from
+your live MCP servers and writes their kinds and fault scenarios into a new proxy
+config.
 
 No model key yet? `tracedojo init --template scripted-model` creates an OpenAI-client agent that runs against a scripted stand-in model, without a model key. To script your own agent, see [Run without a model key](https://tracedojo.com/docs#run-without-a-model-key).
 
@@ -116,6 +127,39 @@ cut or stalled streams), then checks the real state your probe command reads.
 Reports work with `compare`, the CI gate, and the dashboard. It speaks both the
 `initialize` era of MCP and the 2026-07-28 revision. See
 [the proxy guide](docs/WORKFLOWS.md#test-an-unmodified-agent-through-the-proxy).
+
+## Test your MCP server
+
+The other side of the call: does your MCP server charge twice when an agent
+retries, or fall over on bad input? `tracedojo server` talks to your server over
+stdio or HTTP, with both the 2026-07-28 spec and the older `initialize`
+handshake. No model needed.
+
+```sh
+npx tracedojo@0.9.1 server demo                   # bundled payments server, buggy then fixed
+npx tracedojo@0.9.1 server retry server.json      # your server, your state probe
+npx tracedojo@0.9.1 server scan -- npx -y @modelcontextprotocol/server-memory
+```
+
+`server retry` calls a write tool once, then again after a lost reply and after a
+dropped connection, and compares your real state each time:
+
+```text
+FAIL         retry charge lost reply
+  After one call /charges had 1 item. After a lost reply and a retry it had 2.
+```
+
+Without a state probe the result is inconclusive, never a pass.
+
+`server scan` sends invalid input to every read-only tool, plus an unknown tool
+and an unknown method, and prints each input, the reply and the verdict: pass,
+crash, hang, accepted bad input, or, with a state probe, a read-only tool that
+changed state (and, with `"allowWrites": true` in a sandbox, wrote on rejected
+input). A refusal for an unrelated reason, such as HTTP 401, is inconclusive, and
+so is every case of a tool that refuses the valid base input the cases are built
+from. See
+[Test your MCP server](https://tracedojo.com/docs#test-your-mcp-server) for the
+config.
 
 ## Gate pull requests
 
@@ -155,7 +199,7 @@ Reads LangSmith exports, OpenTelemetry traces (OTLP JSON with GenAI or
 OpenInference tool spans), and raw JSON: a list of tool calls or an OpenAI or
 Anthropic messages transcript. `replay` runs the recorded calls in one step;
 `import` generates a runnable playback adapter with observed tool signatures and
-review TODOs — a starting point for a real test, not a test of your agent by itself.
+review TODOs. It is a starting point for a real test, not a test of your agent by itself.
 
 ## Real-model evidence
 
@@ -178,7 +222,8 @@ trusted code, not a sandbox. Read the full
 - [Setup guide](https://tracedojo.com/docs) · [Demos](https://tracedojo.com/demos) ·
   [Full CLI reference](https://github.com/syedarman1/tracedojo-sdk/blob/main/docs/WORKFLOWS.md)
 - Optional hosted dashboard for saving and comparing reports: [tracedojo.com](https://tracedojo.com)
-- Bugs and feature requests: [open an issue](https://github.com/syedarman1/tracedojo-sdk/issues)
+- Bugs: [open an issue](https://github.com/syedarman1/tracedojo-sdk/issues). Security reports: see [SECURITY.md](SECURITY.md).
+- Status: feature complete. The project gets bug and security fixes, not new features.
 
 ## GitHub Action
 

@@ -168,7 +168,7 @@ export async function handleModelRequest(
       if (!hopHeaders.has(key) && value !== undefined)
         headers[key] = Array.isArray(value) ? value.join(', ') : value;
     headers['accept-encoding'] = 'identity';
-    const upstream = await fetch(origin.replace(/\/+$/, '') + upstreamPath, {
+    const upstream = await fetch(withoutTrailingSlashes(origin) + upstreamPath, {
       method: request.method ?? 'GET',
       headers,
       ...(body.length && request.method !== 'GET' && request.method !== 'HEAD'
@@ -256,4 +256,10 @@ export async function handleModelRequest(
   } finally {
     response.removeListener('close', closed);
   }
+}
+
+function withoutTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === '/') end--;
+  return value.slice(0, end);
 }

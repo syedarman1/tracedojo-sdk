@@ -3,6 +3,7 @@
 
 import { z } from 'zod';
 import { boundedJson, isModelFault, workflowSchema, type Json } from './schema.js';
+import { JSON_POINTER } from './pointer.js';
 
 /**
  * simulation/1: a language-neutral, declarative description of a stateful
@@ -25,7 +26,7 @@ const text = z.string().trim().min(1).max(2000);
 const pointer = z
   .string()
   .max(500)
-  .regex(/^(?:\/(?:[^~]|~[01])*)*$/);
+  .regex(JSON_POINTER);
 const expr = z.json();
 const safeKeys = <T extends z.ZodType>(value: T) =>
   z
