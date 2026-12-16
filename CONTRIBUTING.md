@@ -48,9 +48,8 @@ pending decisions that are being handled elsewhere, each tied to its finding. Th
 checks are reported as `xfail` and do not fail the run. An entry that no check hits
 in a run is stale: the journey fails and tells you to remove it. So each known
 failure goes strict the moment its fix lands, and a later regression fails the
-gate. Today the only entry is `versions-aligned`: all packages move to one shared
-version at 0.8.0. `JOURNEY_STRICT=1 npm run journey` fails on known failures too;
-use it to check a release candidate.
+gate. `JOURNEY_STRICT=1 npm run journey` fails on known failures too. Use it to
+check a release candidate.
 
 `JOURNEY_KEEP=1` keeps the temporary folders so you can inspect the installed
 packages and reports.
