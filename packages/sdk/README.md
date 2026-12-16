@@ -140,7 +140,7 @@ handshake. No model needed.
 ```sh
 npx tracedojo@0.9.1 server demo                   # bundled payments server, buggy then fixed
 npx tracedojo@0.9.1 server retry server.json      # your server, your state probe
-npx tracedojo@0.9.1 server scan -- node server.mjs
+npx tracedojo@0.9.1 server scan -- npx -y @modelcontextprotocol/server-memory
 ```
 
 `server retry` calls a write tool once, then again after a lost reply and after a
