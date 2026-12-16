@@ -352,15 +352,6 @@ async function docsChecks(clis, versions) {
     const listing = Object.entries(values)
       .map(([where, version]) => `  ${where}: ${version}`)
       .join('\n');
-    // The shared numbering starts at 0.8.0. Before any package reaches it, the
-    // split is the known pre-release state; from then on it is a hard failure.
-    const preDecision = Object.values(values).every(
-      (v) => typeof v === 'string' && /^0\.[0-7]\./.test(v),
-    );
-    if (preDecision) {
-      knownFailure('versions-aligned', `Package versions differ:\n${listing}`);
-      return;
-    }
     assert.fail(`All packages must share one version number:\n${listing}`);
   });
   return docs;
