@@ -229,7 +229,7 @@ test('repository runs the same trusted commenter shipped with the SDK', async ()
       if (ref.startsWith('./') || ref.startsWith('../')) continue;
       assert.match(
         ref,
-        /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+@[0-9a-f]{40}$/,
+        /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+@[0-9a-f]{40}$/,
         `${file} pins ${ref} to a full commit SHA`,
       );
     }
