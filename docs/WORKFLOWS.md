@@ -546,8 +546,9 @@ failing and a passing server in a few seconds. The server checks run in the
 JavaScript CLI and need Node.js, but they test any MCP server, whatever
 language it is written in. The Python package does not include them.
 
-| Command                  | What it checks                                         |
+| Command                  | What it does                                           |
 | ------------------------ | ------------------------------------------------------ |
+| `tracedojo server init`  | Writes the config below from the tools your server lists |
 | `tracedojo server scan`  | Bad input gets an error, not a crash, hang, or write   |
 | `tracedojo server retry` | A retried write applies once                           |
 | `tracedojo server demo`  | The retry check on a bundled payments server           |
@@ -563,10 +564,37 @@ same exit codes: 0 every case passed, 1 any
 failed, 2 bad config or a command that could not run, 3 nothing failed but
 something could not be judged.
 
+What the retry check found on two open-source servers, with its limits, is in
+[What the retry check found on real servers](https://github.com/syedarman1/tracedojo-sdk/blob/main/docs/FINDINGS.md).
+
 The agent side of the same question is covered by
 [Compare with the no-fault control](#compare-with-the-no-fault-control), and
 `tracedojo matrix --discover` builds proxy scenarios from the tools your live
 servers list ([Generate proxy scenarios from your live servers](#generate-proxy-scenarios-from-your-live-servers)).
+
+### Let TraceDojo write the config
+
+`tracedojo server init` (0.10.0 and later) starts your server, lists its tools
+and writes `server.json` for the scan and the retry check:
+
+```text
+tracedojo server init --sqlite app.db -- <your server command>
+tracedojo server init --sqlite app.db --url <your server URL>
+```
+
+It writes one `retry.tools` entry per write tool, with arguments built from the
+tool's schema: `"x"` for a string, `1` for a number, the first value of an enum.
+Replace them with a real call your server accepts before you run the retry
+check. A tool that does not declare `readOnlyHint` counts as a write, so delete
+the entries for tools that only read. `--sqlite` names the SQLite file your
+server writes to and is optional; without it, add a `state` yourself as shown
+under [Check that a retried write applies once](#check-that-a-retried-write-applies-once).
+`--out` picks another path than `server.json`. Like a report, a config is never
+overwritten.
+
+The server is started with your shell's environment. Nothing from it is copied
+into the file, so add what the server needs under `server.env` if the config
+has to run elsewhere, such as in CI.
 
 ### Scan for bad input
 
@@ -774,13 +802,44 @@ environment), and point `state.reset` and `state.probe` at your test database.
 A report is saved even when a run is inconclusive, so after fixing a setup
 problem pass a new `--out` path or delete the old file.
 
+#### A SQLite database needs no scripts
+
+If your server keeps its data in a SQLite file, name the file and leave out the
+commands (0.10.0 and later):
+
+```json
+"state": { "sqlite": "app.db" }
+```
+
+The path is read from the config file's folder. TraceDojo keeps a copy of the
+database as it finds it, puts every table back to that copy before each run and
+once more when the check ends, and reads every table as the state: one array of
+rows per table. Nothing the write touches can be outside the probe, because
+there is no probe to write.
+
+- Use a small test database, never production. Every run deletes and rewrites
+  the rows of every table, and the state may hold at most 100 KB.
+- The file has to exist, with its tables, before the check starts. Start your
+  server once if it creates them.
+- A number that differs between two identical calls, such as a timestamp or a
+  random token, is found by making the one call twice and is left out of the
+  comparison. The pass names each path left out. You do not list them in
+  `ignore`.
+- Text is not compared by default, here as with a probe. A write that changes
+  only text is inconclusive and names the `compare` paths to add, such as
+  `["/notes/*/body"]`.
+- Triggers do not fire during the restore, row ID counters are put back, and a
+  table created during a run is emptied, not dropped.
+- With `server scan`, a SQLite state is read but not reset first.
+- Other databases still use `state.reset` and `state.probe`.
+
 `server` takes the same shape as in the scan. `state.reset` and `state.probe` work
 as they do for the proxy: argument arrays run without a shell from the config file's folder,
 and the probe prints one JSON object of at most 100 KB. Point them and the server
 at a test database or sandbox account, never production. `timeoutMs` (default
 10000) is how long a call may take.
 
-The check sees only what the probe prints. Have the probe print everything the
+With `state.probe`, the check sees only what the probe prints. Have the probe print everything the
 write can touch: the rows it creates and also any event, history, audit or
 outbox table it appends to. A probe that prints one status field will pass a
 retry that left that field alone and wrote a second event row.
@@ -847,15 +906,25 @@ inconclusive and names the paths. Add them to `compare` to check them, or to
 `ignore` if they change on every call. A run with no array lengths or numbers
 to check can still pass, when its keys match and the retry changed no text.
 
-A pass names what one call changed and how many values matched. Every case also
+A pass names what one call changed, how many values matched and what was
+watched: every table for a SQLite state, or the top-level names your probe
+printed.
+
+```text
+PASS         retry charge lost reply
+  After one call and after a lost reply and a retry, /charges had 1 item. All 4 values checked matched (array lengths and numbers). The probe showed: audit, charges, refunds. A write anywhere else is not seen.
+```
+
+Read that last line before you trust a pass. If the write can touch a table
+that is not named there, the pass says nothing about it. Every case also
 records the exact retry request and its reply in the `--out` report, with the
 states: `stateReset` right after the reset, `stateBefore` after exactly one
 call (what the run is compared with), `stateBeforeRetry` after the lost first
 call, and `stateAfter` after the retry. `firstReply` keeps what came back for
 the first call, including the reply a lost-reply run threw away.
 
-The check never passes without evidence. With no `state.probe` or `state.reset`,
-every case is inconclusive. If the first call fails, or one call changes nothing
+The check never passes without evidence. With no state, or with a
+`state.probe` and no `state.reset`, every case is inconclusive. If the first call fails, or one call changes nothing
 the probe shows, the tool is inconclusive too.
 
 ### Run the server demo

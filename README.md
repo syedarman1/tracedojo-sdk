@@ -149,7 +149,14 @@ FAIL         retry charge lost reply
   After one call /charges had 1 item. After a lost reply and a retry it had 2.
 ```
 
-Without a state probe the result is inconclusive, never a pass.
+Without a way to read your state the result is inconclusive, never a pass.
+From 0.10.0, `tracedojo server init -- <your server command>` writes
+`server.json` from the tools your server lists, and a server on SQLite needs no
+scripts: `"state": { "sqlite": "app.db" }` restores and reads every table.
+
+On two open-source servers the check found ten retried writes that applied
+twice, with no false alarms:
+[what it found and what that does not prove](https://github.com/syedarman1/tracedojo-sdk/blob/main/docs/FINDINGS.md).
 
 `server scan` sends invalid input to every read-only tool, plus an unknown tool
 and an unknown method, and prints each input, the reply and the verdict: pass,

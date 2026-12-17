@@ -4,7 +4,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { boundedJson, type Json } from '../schema.js';
-import { runStateCommand } from '../state-command.js';
+import { openState } from './state.js';
 import { expandRecord } from '../proxy/config.js';
 import { connectServer, describe, MODERN_ERRORS, type McpClient, type Outcome, type Tool } from './client.js';
 import { parseServerConfig, serverConfigError, type ServerConfig } from './config.js';
@@ -95,7 +95,7 @@ function validValue(schema: Schema): Json {
   }
 }
 
-function validArguments(schema: Schema): JsonObject {
+export function validArguments(schema: Schema): JsonObject {
   const properties = isObject(schema.properties) ? schema.properties : {};
   const required = Array.isArray(schema.required)
     ? schema.required.filter((key): key is string => typeof key === 'string')
@@ -183,7 +183,7 @@ export function unbuiltKeywords(schema: Json | undefined): string[] {
   return UNBUILT.filter((key) => found.has(key));
 }
 
-function kindOf(config: ServerConfig, tool: Tool): 'read' | 'write' {
+export function kindOf(config: Pick<ServerConfig, 'tools'>, tool: Tool): 'read' | 'write' {
   const declared = config.tools?.[tool.name];
   if (declared) return declared;
   return isObject(tool.annotations) && tool.annotations.readOnlyHint === true ? 'read' : 'write';
@@ -308,22 +308,12 @@ export async function scanServer(config: ServerConfig, options: ScanOptions = {}
     'command' in config.server
       ? { ...config.server, env: expandRecord(config.server.env) }
       : { ...config.server, headers: expandRecord(config.server.headers) };
-  const state = config.state;
-  const stateEnv = { ...process.env, ...expandRecord(state?.env) };
-  const probe = state
-    ? async (): Promise<Json> => {
-        const parsed: unknown = JSON.parse(
-          await runStateCommand(state.probe, resolve(base, state.cwd ?? '.'), stateEnv),
-        );
-        if (!isObject(parsed)) throw new Error('The state probe must print one JSON object.');
-        boundedJson(parsed, 100000);
-        return parsed;
-      }
-    : undefined;
-
-  // Start from a known state, before the server starts. Scan never resets
-  // again: a write case that is accepted leaves its write behind.
-  if (state?.reset) await runStateCommand(state.reset, resolve(base, state.cwd ?? '.'), stateEnv);
+  const state = openState(config, base);
+  // A SQLite file is read as it is found. Commands start from a known state,
+  // before the server starts. Scan never resets again: a write case that is
+  // accepted leaves its write behind.
+  const probe = state ? () => state.probe() as Promise<Json> : undefined;
+  if (state?.kind === 'commands') await state.reset?.();
   const client: McpClient = await connectServer(spec, {
     timeoutMs: config.timeoutMs,
     baseDir: base,

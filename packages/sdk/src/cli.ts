@@ -75,7 +75,7 @@ const help = `TraceDojo — test your agent against controlled tool failures
   tracedojo test --config dojo/workflow.json --adapter dojo/adapter.mjs --out dojo-report.json
   tracedojo proxy --config dojo/proxy.json --out proxy-report.json
   tracedojo proxy connect booking
-  tracedojo server <scan|retry|demo>                  # check the MCP server side
+  tracedojo server <init|scan|retry|demo>                  # check the MCP server side
   tracedojo compare --base main-report.json --candidate pr-report.json --out comparison.json --summary comparison.md
   tracedojo import trace.json --out imported-dojo       # LangSmith, OpenTelemetry, or JSON
   tracedojo replay trace.json --out replay-report.json  # import and run in one step

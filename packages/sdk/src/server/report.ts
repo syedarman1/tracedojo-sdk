@@ -43,7 +43,7 @@ export interface ServerReport {
 }
 
 /**
- * A `tracedojo server <scan|retry|demo>` handler. It gets the arguments after
+ * A `tracedojo server <init|scan|retry|demo>` handler. It gets the arguments after
  * the subcommand and returns the exit code (see serverExitCode and BAD_INPUT).
  */
 export type ServerHandler = (argv: string[]) => Promise<number>;
