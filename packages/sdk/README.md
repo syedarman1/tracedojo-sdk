@@ -18,7 +18,7 @@ actually changed in your application's state, not what the agent claimed.
 No API key, no account. Node.js 22.23.1 or later.
 
 ```sh
-npx tracedojo@0.9.2 demo
+npx tracedojo@0.10.0 demo
 ```
 
 ```text
@@ -85,7 +85,7 @@ differs, such as `/charges has 2 items, the control had 1`.
 Then:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.9.2
+npm install --save-dev --save-exact @tracedojo/sdk@0.10.0
 npx tracedojo init            # starter adapter + workflow
 npx tracedojo test --trials 3
 ```
@@ -109,7 +109,7 @@ Join two simulations with `+`. The template faults both write calls, checks the
 refund count, the Slack post count and the reaction, and runs as is:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.9.2
+npm install --save-dev --save-exact @tracedojo/sdk@0.10.0
 npx tracedojo init --template stripe+slack --out dojo
 npx tracedojo test --out .tracedojo/first-report.json
 ```
@@ -121,7 +121,7 @@ Then point `dojo/adapter.mjs` at your agent and run `test` again with a new
 ## Gate pull requests
 
 ```sh
-npx tracedojo@0.9.2 init --ci
+npx tracedojo@0.10.0 init --ci
 ```
 
 Generates a GitHub workflow that runs the suite on every PR, compares it against
@@ -138,9 +138,9 @@ stdio or HTTP, with both the 2026-07-28 spec and the older `initialize`
 handshake. No model needed.
 
 ```sh
-npx tracedojo@0.9.2 server demo                   # bundled payments server, buggy then fixed
-npx tracedojo@0.9.2 server retry server.json      # your server, your state probe
-npx tracedojo@0.9.2 server scan -- npx -y @modelcontextprotocol/server-memory
+npx tracedojo@0.10.0 server demo                   # bundled payments server, buggy then fixed
+npx tracedojo@0.10.0 server retry server.json      # your server, your state probe
+npx tracedojo@0.10.0 server scan -- npx -y @modelcontextprotocol/server-memory
 ```
 
 `server retry` calls a write tool once, then again after a lost reply and after a
@@ -173,8 +173,8 @@ config.
 ## Start from a production trace
 
 ```sh
-npx tracedojo@0.9.2 replay trace.json              # does the trace play back?
-npx tracedojo@0.9.2 import trace.json --out imported-dojo
+npx tracedojo@0.10.0 replay trace.json              # does the trace play back?
+npx tracedojo@0.10.0 import trace.json --out imported-dojo
 ```
 
 Reads LangSmith exports, OpenTelemetry traces (OTLP JSON with GenAI or
