@@ -76,7 +76,7 @@ Two changes in 0.10.0 come from this:
 ## Run it on your own server
 
 ```sh
-npx tracedojo@0.9.2 server demo
+npx tracedojo@0.10.0 server demo
 ```
 
 Then follow [Test your MCP server](WORKFLOWS.md#test-your-mcp-server). Use a

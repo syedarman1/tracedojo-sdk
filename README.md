@@ -20,7 +20,7 @@ write once.
 No API key, no account. Node.js 22.23.1 or later.
 
 ```sh
-npx tracedojo@0.9.2 demo
+npx tracedojo@0.10.0 demo
 ```
 
 ```text
@@ -35,9 +35,9 @@ Both no-fault controls passed. Scripted example; no model calls.
 The Python SDK lives in [`packages/python`](packages/python). It reads the same
 `workflow.json`, injects the same faults, and writes the same report format, so the
 dashboard, `compare`, and the CI gate accept reports from either language. It is
-on PyPI: `pip install tracedojo==0.9.2`, then run `tracedojo demo`, or run it without
-installing: `uvx tracedojo@0.9.2 demo`. Python 3.10 or later,
-with a LangGraph adapter (`pip install "tracedojo[langgraph]==0.9.2"`). The Python CLI has
+on PyPI: `pip install tracedojo==0.10.0`, then run `tracedojo demo`, or run it without
+installing: `uvx tracedojo@0.10.0 demo`. Python 3.10 or later,
+with a LangGraph adapter (`pip install "tracedojo[langgraph]==0.10.0"`). The Python CLI has
 `demo`, `explain`, `init`, `test`, `compare`, `model-stub`, and `upload`. Its
 `init` has two starters, booking (the default) and scripted-model; the service
 simulations, `matrix`, and `proxy` are JavaScript only. The MCP server checks
@@ -100,7 +100,7 @@ differs, such as `/charges has 2 items, the control had 1`.
 Then:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.9.2
+npm install --save-dev --save-exact @tracedojo/sdk@0.10.0
 npx tracedojo init            # starter adapter + workflow
 npx tracedojo test --trials 3
 ```
@@ -136,9 +136,9 @@ stdio or HTTP, with both the 2026-07-28 spec and the older `initialize`
 handshake. No model needed.
 
 ```sh
-npx tracedojo@0.9.2 server demo                   # bundled payments server, buggy then fixed
-npx tracedojo@0.9.2 server retry server.json      # your server, your state probe
-npx tracedojo@0.9.2 server scan -- npx -y @modelcontextprotocol/server-memory
+npx tracedojo@0.10.0 server demo                   # bundled payments server, buggy then fixed
+npx tracedojo@0.10.0 server retry server.json      # your server, your state probe
+npx tracedojo@0.10.0 server scan -- npx -y @modelcontextprotocol/server-memory
 ```
 
 `server retry` calls a write tool once, then again after a lost reply and after a
@@ -171,7 +171,7 @@ config.
 ## Gate pull requests
 
 ```sh
-npx tracedojo@0.9.2 init --ci
+npx tracedojo@0.10.0 init --ci
 ```
 
 Generates a GitHub workflow that runs the suite on every PR, compares it against
@@ -183,8 +183,8 @@ also available.
 ## Use with Claude Code or Cursor
 
 ```sh
-claude mcp add tracedojo -- npx -y tracedojo@0.9.2 mcp
-npx tracedojo@0.9.2 skill
+claude mcp add tracedojo -- npx -y tracedojo@0.10.0 mcp
+npx tracedojo@0.10.0 skill
 ```
 
 `tracedojo mcp` gives a coding agent five tools for the suite in the current
@@ -198,8 +198,8 @@ See the [setup guide](docs/WORKFLOWS.md#use-with-claude-code-or-cursor).
 ## Start from a production trace
 
 ```sh
-npx tracedojo@0.9.2 replay trace.json              # does the trace play back?
-npx tracedojo@0.9.2 import trace.json --out imported-dojo
+npx tracedojo@0.10.0 replay trace.json              # does the trace play back?
+npx tracedojo@0.10.0 import trace.json --out imported-dojo
 ```
 
 Reads LangSmith exports, OpenTelemetry traces (OTLP JSON with GenAI or
