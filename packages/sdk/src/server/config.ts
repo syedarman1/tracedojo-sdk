@@ -29,9 +29,21 @@ export const serverConfigSchema = z.strictObject({
   server: proxyServerSchema,
   /** Tool kinds. Undeclared tools use the MCP readOnlyHint, else write. */
   tools: z.record(toolName, z.enum(['read', 'write'])).optional(),
-  /** Commands that restore and print the server's real state. */
+  /**
+   * The server's real state: a SQLite file TraceDojo restores and reads itself,
+   * or commands that restore and print it.
+   */
   state: z
-    .strictObject({ reset: command.optional(), probe: command, cwd, env })
+    .strictObject({
+      sqlite: z.string().min(1).max(4000).optional(),
+      reset: command.optional(),
+      probe: command.optional(),
+      cwd,
+      env,
+    })
+    .refine((state) => !!state.sqlite !== !!state.probe && !(state.sqlite && state.reset), {
+      message: 'Give either sqlite, the path of a SQLite file, or probe and reset commands.',
+    })
     .optional(),
   /** Send invalid input to write tools too. Only for a sandbox you declare. */
   allowWrites: z.boolean().default(false),

@@ -99,5 +99,5 @@ test('tracedojo server rejects an unknown subcommand', async () => {
     });
   const { code, out } = await run(['server', 'nope']);
   assert.equal(code, 2);
-  assert.match(out, /tracedojo server <scan\|retry\|demo>/);
+  assert.match(out, /tracedojo server <init\|scan\|retry\|demo>/);
 });

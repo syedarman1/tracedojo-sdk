@@ -5,10 +5,10 @@ import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { boundedJson, stableJson, type Json } from '../schema.js';
-import { runStateCommand } from '../state-command.js';
 import { expandRecord, type ProxyServer } from '../proxy/config.js';
 import { connectServer, describe, type McpClient, type Outcome } from './client.js';
 import { parseServerConfig, serverConfigError, type ServerConfig } from './config.js';
+import { openState } from './state.js';
 import {
   BAD_INPUT,
   formatServerReport,
@@ -339,32 +339,25 @@ export async function runRetryCheck(
     { case: 'lost reply', label: 'a lost reply' },
     { case: 'dropped connection', label: 'a dropped connection' },
   ] as const;
+  const state = openState(config, base);
   try {
-    const state = config.state;
     if (!state?.reset) {
       const reason = state
         ? 'No state.reset command, so every run would start from a different state. Add state.reset.'
-        : 'No state.probe command, so TraceDojo cannot see what the calls changed. Add state.probe and state.reset.';
+        : 'No state, so TraceDojo cannot see what the calls changed. Add "state": { "sqlite": "your.db" }, or state.probe and state.reset commands.';
       for (const [tool] of tools)
         for (const run of runs)
           report.cases.push({ check: 'retry', tool, case: run.case, verdict: 'inconclusive', reason });
       return report;
     }
-    const stateEnv = { ...process.env, ...expandRecord(state.env) };
-    const stateDir = resolve(base, state.cwd ?? '.');
-    const probe = async (): Promise<Json> => {
-      const parsed: unknown = JSON.parse(await runStateCommand(state.probe, stateDir, stateEnv));
-      if (!isObject(parsed)) throw new Error('The state probe must print one JSON object.');
-      boundedJson(parsed, 100000);
-      return parsed;
-    };
+    const probe = (): Promise<Json> => state.probe();
     /**
      * A fresh server (stdio) or connection (HTTP) on a freshly reset state. The
      * old server stops first, so nothing it writes on shutdown survives the reset.
      */
     const fresh = async () => {
       await client.close({ graceMs: 0 });
-      await runStateCommand(state.reset!, stateDir, stateEnv);
+      await state.reset!();
       await client.open();
     };
     /**
@@ -422,19 +415,44 @@ export async function runRetryCheck(
       const once = await probe();
       const effect = compareStates(start, once, rule);
       if (!effect.differences.length) {
+        // Strings are not compared by default, so a write of text alone shows nothing to count.
+        const text = [...new Set(textChanged(start, once, rule))];
+        const columns = [
+          ...new Set(text.map((path) => toPointer(parsePointer(path).map((key) => (/^\d+$/.test(key) ? '*' : key))))),
+        ];
+        const reason = text.length
+          ? `One call changed only text, at ${text.slice(0, 3).join(', ')}${text.length > 3 ? ` and ${text.length - 3} more` : ''}, and text is not compared by default, so a second write would not show. Add "compare": ${JSON.stringify(columns.slice(0, 3))} to retry.tools.${tool}.`
+          : state!.kind === 'sqlite'
+            ? `One call changed no table (${effect.checked} values checked), so a second write would not show either. Check that state.sqlite names the file ${tool} writes to.`
+            : `One call changed nothing the probe shows (${effect.checked} values checked), so a second write would not show either. Add compare paths, or a probe that shows what ${tool} writes.`;
         for (const run of runs)
           report.cases.push({
             check: 'retry',
             tool,
             case: run.case,
             verdict: 'inconclusive',
-            reason: `One call changed nothing the probe shows (${effect.checked} values checked), so a second write would not show either. Add compare paths, or a probe that shows what ${tool} writes.`,
+            reason,
             sent: first.sent as Json,
             reply: replyOf(first),
             stateBefore: start,
             stateAfter: once,
           });
         return;
+      }
+
+      // A SQLite probe shows whole rows, timestamps and random numbers included.
+      // Whatever differs between two identical one-call runs is noise, not a retry.
+      const noise = state!.kind === 'sqlite' ? await noisePaths() : [];
+      if (noise.length) rule = { ...rule, ignore: [...(rule.ignore ?? []), ...noise] };
+
+      async function noisePaths() {
+        await fresh();
+        if (!succeeded(await client.callTool(tool, args))) return [];
+        const again = await probe();
+        const paths = compareStates(once, again, rule).differences.map((d) =>
+          toPointer(parsePointer(d.pointer).map((key) => (/^\d+$/.test(key) ? '*' : key))),
+        );
+        return [...new Set(paths)];
       }
 
       for (const run of runs) {
@@ -532,7 +550,19 @@ export async function runRetryCheck(
           });
           return;
         }
-        const ignored = rule.ignore?.length ? `, ignoring ${rule.ignore.join(', ')}` : '';
+        const mine = (rule.ignore ?? []).filter((path) => !noise.includes(path));
+        const ignored =
+          (mine.length ? `, ignoring ${mine.join(', ')}` : '') +
+          (noise.length
+            ? `, leaving out ${noise.join(', ')}, which differ${noise.length === 1 ? 's' : ''} between two identical calls`
+            : '');
+        const keys = isObject(once) ? Object.keys(once).sort() : [];
+        const listed = keys.slice(0, 12).join(', ') + (keys.length > 12 ? ', ...' : '');
+        const watched = !keys.length
+          ? ''
+          : state!.kind === 'sqlite'
+            ? ` Every table was read: ${listed}.`
+            : ` The probe showed: ${listed}. A write anywhere else is not seen.`;
         const what = rule.compare?.length ? 'array lengths, numbers and compared paths' : 'array lengths and numbers';
         const caseResult: ServerCase = differences.length
           ? { ...base, verdict: 'fail', reason: verdictReason(differences, run.label), ...evidence }
@@ -543,7 +573,7 @@ export async function runRetryCheck(
                 checked
                   ? `All ${checked} values checked matched (${what}${ignored}).`
                   : `The state had no ${what} to check${ignored}; its keys matched and the retry changed no text.`
-              }${
+              }${watched}${
                 refused
                   ? ` The retry was refused (${describe(retry)}), which refusedIsDuplicate counts as the server's answer to a duplicate.`
                   : ''
@@ -555,11 +585,12 @@ export async function runRetryCheck(
     }
   } finally {
     await client.close({ graceMs: 0 });
+    await state?.close().catch(() => undefined);
   }
 }
 
 const retryUsage = `Use: tracedojo server retry config.json [--out report.json]
-  The config needs state.probe, state.reset and retry.tools.
+  The config needs retry.tools and a state: a SQLite file, or probe and reset commands.
   Setup: https://tracedojo.com/docs#test-your-mcp-server`;
 
 export const runRetry: ServerHandler = async (argv) => {

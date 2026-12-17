@@ -73,7 +73,7 @@ test('a server that cannot start shows its error line, not only the end of the s
 test('--help prints usage and exits 0 for server, scan and retry', async (t) => {
   const dir = await copied(t);
   for (const [args, expected] of [
-    [['server', '--help'], /Use: tracedojo server <scan\|retry\|demo>/],
+    [['server', '--help'], /Use: tracedojo server <init\|scan\|retry\|demo>/],
     [['server', 'scan', '--help'], /Use: tracedojo server scan <config\.json>/],
     [['server', 'scan', '-h'], /Use: tracedojo server scan <config\.json>/],
     [['server', 'retry', '--help'], /Use: tracedojo server retry config\.json/],

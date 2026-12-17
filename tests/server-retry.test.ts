@@ -108,7 +108,7 @@ for (const era of ['legacy', 'modern'] as const)
           for (const c of report.cases) assert.equal(c.verdict, 'pass', c.reason);
           assert.equal(
             cases['lost reply']!.reason,
-            'After one call and after a lost reply and a retry, /charges had 1 item. All 4 values checked matched (array lengths and numbers).',
+            'After one call and after a lost reply and a retry, /charges had 1 item. All 4 values checked matched (array lengths and numbers). The probe showed: audit, charges, refunds. A write anywhere else is not seen.',
           );
         }
         // Each case keeps the evidence: the states compared and the exact messages.
