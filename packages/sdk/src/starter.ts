@@ -45,11 +45,11 @@ export async function createStarter(
     (usesOpenAI
       ? 'This starter\'s agent uses the official `openai` npm client, so it needs the `openai` package too. It needs no key.\n\n'
       : '') +
-    'The test commands below use that local installation. Commit package.json and package-lock.json for reproducible CI.\n\n' +
+    'The test commands below use that local installation. Commit package.json and package-lock.json so CI installs the same versions.\n\n' +
     files['README.md'];
   if (ci) {
     files['README.md'] +=
-      '\n## First CI run\n\nThe generated push filter uses `main`. Change it in `.github/workflows/tracedojo.yml` if your default branch differs. The first adoption PR can report an incomplete comparison because no baseline exists yet. Merge the generated workflows and comment script to the default branch, then verify its baseline run succeeds before requiring `agent-checks` in branch protection. Subsequent PRs need a report for their exact base commit; rerun that base workflow if its artifact is missing or expired.\n';
+      '\n## First CI run\n\nThe generated workflow runs on pushes to `main`. Change that in `.github/workflows/tracedojo.yml` if your default branch has another name. The first PR can report an incomplete comparison, because the default branch has no report yet. Merge the generated workflows and comment script to the default branch, then check that its first run succeeds before requiring `agent-checks` in branch protection. Later PRs need a report for their exact base commit; rerun the workflow on that commit if its report is missing or expired.\n';
   }
   if (!usesOpenAI)
     files['README.md'] +=
@@ -70,7 +70,7 @@ export async function createStarter(
         'In `adapter.mjs`',
         'In `reference.mjs`',
       ).replace('in the reference agent', 'in `reference.mjs`') +
-      '\n## Virtual time\n\nThe original tool/agent implementation is in `reference.mjs`. `adapter.mjs` wraps it with 25 ms of simulated service delay and 1000 ms of retry backoff. Run the same test command above. Each trial starts at virtual time zero. Reports include `clock.startMs`, `clock.endMs`, and event `timeMs`; `metrics.durationMs` remains actual runtime. Change the synthetic tool behavior and retry key in `reference.mjs`.\n\nUse the supplied `clock.now()` and `await clock.sleep(ms)` in custom logic. Date.now(), native timers, and external services are not virtualized. Whole tool transactions remain serialized. The clock has a per-trial time budget and a 1000-sleep cap; the real wall-clock deadline remains active.\n';
+      '\n## Virtual time\n\nThe tools and the agent are in `reference.mjs`. `adapter.mjs` adds 25 ms of simulated service delay and a 1000 ms wait before each retry. Run the same test command above. Each trial starts at virtual time zero. Reports include `clock.startMs`, `clock.endMs`, and event `timeMs`; `metrics.durationMs` is still the real run time. Change the simulated tool and the retry key in `reference.mjs`.\n\nUse the supplied `clock.now()` and `await clock.sleep(ms)` in custom logic. Date.now(), native timers, and outside services still use real time. Tool calls run one at a time. Each trial has a virtual time limit and at most 1000 sleeps, and the real time limit still applies.\n';
   }
   const configPath = relative(
     process.cwd(),

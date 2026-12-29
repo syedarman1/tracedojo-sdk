@@ -41,7 +41,7 @@ from .signal import Signal
 from .summary import workflow_summary
 from .upload import upload_message, upload_workflow_reports
 
-HELP = """TraceDojo for Python - test your agent against controlled tool failures
+HELP = """TraceDojo for Python - test your agent while its tools fail on purpose
 
   tracedojo demo
   tracedojo explain report.json   what failed, what the agent saw, what changed
@@ -55,24 +55,26 @@ HELP = """TraceDojo for Python - test your agent against controlled tool failure
 
 Uploads use TRACEDOJO_UPLOAD_TOKEN from your environment; credentials stay local.
 
-test runs a no-fault control followed by every configured scenario.
-  --trials 1-20 independent attempts per scenario (default 1)
-  --out    New JSON file; existing evidence is never overwritten
+test first runs your agent with no fault (the control), then runs every scenario.
+  --trials How many times to run each scenario, 1-20 (default 1)
+  --out    New JSON file; a saved report is never overwritten
            Default: .tracedojo/reports/<unique-id>.json
   --summary  Optional new Markdown summary file for CI
   --commit   Full lowercase Git SHA to label reports for trends
 
-The adapter is a trusted local Python module (.py) that defines `tools` and
-`create_agent`. It can access your environment and network. Simulated tools may
-be async and must operate only on their state draft. Deadlines are cooperative,
-not process isolation. Model API calls in your adapter may incur provider
-charges; the shipped reference agent uses no API.
+The adapter is your own Python file (.py) that connects your agent and its simulated
+tools to TraceDojo. It defines `tools` and `create_agent`. It runs with your
+permissions, so it can use your environment and network. Simulated tools may be async
+and must change only the copy of the data they are given. Time limits cannot stop
+code that never yields. Model API calls in your adapter may cost money; the example
+agent makes none.
 
 Reports use the same format as the JavaScript SDK (@tracedojo/sdk). The dashboard,
-`compare`, and the CI gate accept reports from either SDK.
+`compare`, and the pull request check accept reports from either SDK.
 
-Exit codes: 0 pass, 1 failed checks, 2 invalid input, 3 incomplete/inconclusive.
-demo exits 0 when it reproduces both the expected failure and the passing fix.
+Exit codes: 0 pass, 1 failed checks, 2 invalid input, 3 incomplete
+(something did not run or could not be tested, so there is no pass or fail).
+demo exits 0 when it shows both the expected failure and the working fix.
 """
 
 _OPTIONS = (
@@ -238,7 +240,7 @@ async def _test(values: argparse.Namespace) -> int:
     if not 1 <= trials <= 20:
         raise TracedojoError("--trials must be from 1 to 20.")
     if not adapter_path.endswith(".py") or not Path(adapter_path).is_file():
-        raise TracedojoError("Use a trusted local .py adapter module.")
+        raise TracedojoError("--adapter must be a local .py file.")
     destination = Path(values.out or f".tracedojo/reports/{uuid.uuid4()}.json").resolve()
     # Reserve every destination before invoking customer code or a paid model.
     output = _reserve(destination)
@@ -361,14 +363,14 @@ async def _demo(values: argparse.Namespace) -> int:
     before, after = await run_demo(directory)
     print("A booking succeeded. Its confirmation timed out. The agent retried.")
     print(
-        f"Before: {before['runs'][0]['status']} — {before['runs'][0]['metrics']['mutations']} "
-        "committed writes; duplicate booking."
+        f"Before: {before['runs'][0]['status']}. {before['runs'][0]['metrics']['mutations']} "
+        "bookings saved, so the customer was booked twice."
     )
     print(
-        f"After:  {after['runs'][0]['status']} — {after['runs'][0]['metrics']['mutations']} "
-        "committed write; the retry reused the original booking."
+        f"After:  {after['runs'][0]['status']}. {after['runs'][0]['metrics']['mutations']} "
+        "booking saved. The retry found the first booking and reused it."
     )
-    print("Both no-fault controls passed. Scripted example; no model calls.")
+    print("Both versions pass when nothing goes wrong. Scripted example; no model calls.")
 
     def shown(name: str) -> str:
         try:

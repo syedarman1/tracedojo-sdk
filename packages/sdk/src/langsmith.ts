@@ -70,7 +70,7 @@ export function importLangSmithTrace(input: unknown): LangSmithDraft {
       current = parent;
     }
     if (current.id !== root.id)
-      throw new Error('The export contains disconnected spans.');
+      throw new Error('Some steps in the export are not linked to the rest of the trace.');
   }
   const calls = runs.filter((r) => r.run_type === 'tool');
   // With missing timestamps, retain export order instead of ordering by opaque IDs.

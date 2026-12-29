@@ -44,7 +44,7 @@ test('an invalid workflow names the field and the reason under the usual first l
     await writeFile(join(dir, 'workflow.json'), JSON.stringify(workflow(scenario)));
     const result = await run(['test', '--config', join(dir, 'workflow.json'), '--adapter', join(dir, 'adapter.mjs'), '--out', join(dir, 'r.json')]);
     assert.equal(result.code, 2);
-    assert.match(result.err, /^Invalid input or output\. Check the file paths, JSON, and workflow contract\.$/m);
+    assert.match(result.err, /^Invalid input or output\. Check the file paths, the JSON, and the workflow file's fields\.$/m);
     assert.match(result.err, expected);
   }
 });

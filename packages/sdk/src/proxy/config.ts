@@ -128,7 +128,7 @@ export const proxyConfigSchema = z
       ctx.addIssue({
         code: 'custom',
         message:
-          'Scenario IDs must be unique and cannot use the reserved baseline.',
+          'Scenario IDs must be unique, and "baseline" is reserved.',
       });
     for (const scenario of config.scenarios) {
       const issue = scenarioCheckIssue(config.checks, scenario);

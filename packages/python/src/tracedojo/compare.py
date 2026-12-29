@@ -59,7 +59,7 @@ def _complete(batch: dict[str, Any]) -> bool:
     )
 
 
-MODEL_NOTE = "Baseline and candidate used different models; differences may come from the model, not the agent."
+MODEL_NOTE = "The two reports used different models, so a difference may come from the model, not the agent."
 
 
 def _model_key(batch: Any) -> Any:
@@ -84,7 +84,7 @@ def compare_workflow_batches(base_input: Any, candidate_input: Any) -> dict[str,
 def _compare(base_input: Any, candidate_input: Any) -> dict[str, Any]:
     if base_input is None or candidate_input is None:
         return incomplete_comparison(
-            "A baseline or candidate report is missing. Run both before gating regressions."
+            "One of the two reports is missing. Run the tests on both versions, then compare."
         )
     bounded_json(base_input)
     bounded_json(candidate_input)
@@ -96,17 +96,17 @@ def _compare(base_input: Any, candidate_input: Any) -> dict[str, Any]:
         or _conditions(base["baseline"]) != _conditions(candidate["baseline"])
     ):
         return incomplete_comparison(
-            "Test conditions or agent identity changed. Review the suite and establish a matching baseline."
+            "The test setup or the agent ID changed, so these reports cannot be compared. Run the same tests on both versions."
         )
     if base["baseline"]["status"] != "passed":
         return incomplete_comparison(
-            "The baseline no-fault control did not pass. Establish a working baseline first."
+            "In the base report, the agent failed even with no fault. Fix that first, then compare."
         )
     if candidate["baseline"]["status"] == "failed":
         return {
             "schemaVersion": "workflow-comparison/1",
             "status": "regressed",
-            "reason": "The candidate no-fault control regressed; its fault trials were skipped.",
+            "reason": "In the new report, the agent fails even with no fault, so its fault trials were skipped.",
             "scenarios": [
                 {
                     "id": "baseline",
@@ -121,7 +121,7 @@ def _compare(base_input: Any, candidate_input: Any) -> dict[str, Any]:
         }
     if not _complete(base) or not _complete(candidate):
         return incomplete_comparison(
-            "Trials are missing, interrupted, or did not reach their configured fault. Recovery is untested."
+            "Some trials are missing, were interrupted, or never reached their fault, so recovery was not tested."
         )
     left, right = _group(base["runs"]), _group(candidate["runs"])
     if (
@@ -130,7 +130,7 @@ def _compare(base_input: Any, candidate_input: Any) -> dict[str, Any]:
         or any(len(right.get(key, [])) != len(runs) or key not in right for key, runs in left.items())
     ):
         return incomplete_comparison(
-            "Scenario sets or trial counts differ. Run matching scenarios with equal trial counts."
+            "The reports have different scenarios or trial counts. Run the same scenarios with the same number of trials."
         )
     scenarios = []
     for key, before in left.items():
@@ -138,7 +138,7 @@ def _compare(base_input: Any, candidate_input: Any) -> dict[str, Any]:
         reference = _conditions(before[0])
         if any(_conditions(run) != reference for run in [*before, *after]):
             return incomplete_comparison(
-                "Recorded scenario conditions differ despite the suite fingerprint. Review the evidence."
+                "The scenarios recorded in these reports do not match. Check that neither file was edited."
             )
         a, b = _failure_counts(before), _failure_counts(after)
         regressed_checks = [k for k, count in b.items() if count > a.get(k, 0)]
@@ -161,7 +161,7 @@ def _compare(base_input: Any, candidate_input: Any) -> dict[str, Any]:
     return {
         "schemaVersion": "workflow-comparison/1",
         "status": "regressed" if regressions else "no_regressions",
-        "reason": f"{regressions} scenario(s) regressed against the baseline."
+        "reason": f"{regressions} scenario(s) got worse than the base report."
         if regressions
         else _improvement_reason(scenarios),
         "scenarios": scenarios,
@@ -172,7 +172,7 @@ def _improvement_reason(scenarios: list[dict[str, Any]]) -> str:
     """Names the scenarios with fewer failed trials, so a fix reads as one."""
     fewer = [s for s in scenarios if s["candidateFailures"] < s["baseFailures"]]
     if not fewer:
-        return "No new failures in matched trials. Existing failures may remain."
+        return "No new failures. Existing failures may remain."
 
     def listed(items: list[dict[str, Any]]) -> str:
         return ", ".join(
@@ -215,7 +215,7 @@ def comparison_summary(result: dict[str, Any]) -> str:
         "",
         _escape(result["reason"]),
         "",
-        "| Scenario | Baseline failures | Candidate failures | Trials | Change |",
+        "| Scenario | Failures before | Failures after | Trials | Change |",
         "| --- | ---: | ---: | ---: | --- |",
         *(
             f"| {_escape(s['title'])} | {s['baseFailures']} | {s['candidateFailures']} | {s['trials']} | {s['status']} |"
@@ -228,8 +228,8 @@ def comparison_summary(result: dict[str, Any]) -> str:
             if s["regressedChecks"]
         ),
         "",
-        "Counts describe these observations, not statistical significance or a guarantee of reliability. "
-        "Tool implementation equivalence requires review.",
+        "These counts cover only these trials. They do not prove the agent is reliable. "
+        "TraceDojo does not check that both versions used the same tool code, so review that yourself.",
         "",
     ]
     return "\n".join(lines)

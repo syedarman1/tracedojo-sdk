@@ -32,9 +32,9 @@ export const MAX_TRACE_SPANS = 500;
 
 /** Shared review steps: a recorded trace never establishes expected outcomes. */
 const required = [
-  'Review the task and tool inputs; recorded outputs are observations, not expected outcomes.',
-  'Supply starting state and isolated simulated tool implementations.',
-  'Define outcome checks and choose which tool failure to inject.',
+  'Review the task and tool inputs. A recorded output shows what happened, not what should happen.',
+  'Add the starting data and write simulated versions of the tools.',
+  'Add checks for the expected result and choose which tool failure to cause.',
 ];
 
 /** Redacts a draft and refuses one whose redaction would merge distinct tools. */
@@ -67,7 +67,7 @@ export function finishDraft(
     new Set(sanitized.observedCalls.map((call) => call.name)).size
   )
     throw new Error(
-      'Redaction would merge distinct tool names. Rename them before export.',
+      'Hiding private data would make two different tool names look the same. Rename them before export.',
     );
   return sanitized;
 }

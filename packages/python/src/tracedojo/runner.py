@@ -611,7 +611,7 @@ class _Trial:
                     {
                         "kind": "limit" if limit else "error",
                         "visibility": "evaluator",
-                        "detail": f"Run stopped: {self.issue}. Partial evidence preserved.",
+                        "detail": f"Run stopped: {self.issue}. What was recorded so far is kept.",
                     }
                 )
             )
@@ -683,12 +683,12 @@ class _Trial:
 
 def _normalize_tools(tools: Any) -> dict[str, Tool]:
     if not isinstance(tools, Mapping) or not 1 <= len(tools) <= 50:
-        raise TracedojoError("Provide tools and a synchronous create_agent factory.")
+        raise TracedojoError("The adapter must define tools and a create_agent function that is not async.")
     normalized: dict[str, Tool] = {}
     for name, item in tools.items():
         kind, execute = _get(item, "kind"), _get(item, "execute")
         if not is_name(name) or kind not in ("read", "write") or not callable(execute):
-            raise TracedojoError("Every tool needs a valid name, read/write kind, and execute function.")
+            raise TracedojoError("Every tool needs a valid name, a kind of read or write, and an execute function.")
         normalized[name] = item if isinstance(item, Tool) else Tool(kind=kind, execute=execute)
     return normalized
 
@@ -728,7 +728,7 @@ async def run_workflow(
     execution["scenarioIds"] = [s["id"] for s in workflow["scenarios"]]
     create_agent = _get(adapter, "create_agent")
     if adapter is None or not callable(create_agent):
-        raise TracedojoError("Provide tools and a synchronous create_agent factory.")
+        raise TracedojoError("The adapter must define tools and a create_agent function that is not async.")
     tools = _normalize_tools(_get(adapter, "tools"))
     for scenario in workflow["scenarios"]:
         fault = scenario["fault"]
@@ -742,8 +742,8 @@ async def run_workflow(
             or (fault["type"] == "stale_read" and target.kind != "read")
         ):
             raise TracedojoError(
-                "Every fault must target a registered tool; permission revocation and duplicate delivery "
-                "require a write tool; stale reads require a read tool."
+                "Every fault must name one of the adapter's tools. permission_revoked and duplicate_delivery "
+                "need a write tool; stale_read needs a read tool."
             )
     # The model is left out, so switching to the stand-in keeps baselines comparable.
     suite = {key: value for key, value in workflow.items() if key != "model"}
@@ -769,7 +769,7 @@ async def run_workflow(
             return agent
         except Exception:
             raise TracedojoError(
-                "create_agent must return a fresh agent with stable id/version and a run function."
+                "create_agent must return a new agent each time, with a run function and the same id and version."
             ) from None
 
     async def control() -> dict[str, Any]:
@@ -802,9 +802,9 @@ async def run_workflow(
     batch["planned"] = len(workflow["scenarios"]) * trials
     if baseline["status"] != "passed":
         batch["skippedReason"] = (
-            f"The no-fault control did not pass in {len(failed_controls) + 1} attempts. Fault trials were skipped."
+            f"The agent failed {len(failed_controls) + 1} times with no fault, so the fault trials were skipped."
             if failed_controls
-            else "The no-fault control did not pass. Fault trials were skipped."
+            else "The run with no fault (the control) did not pass, so the fault trials were skipped."
         )
     else:
         stop = False
@@ -818,7 +818,7 @@ async def run_workflow(
                     agent = instantiate()
                 except TracedojoError:
                     batch["skippedReason"] = (
-                        "Agent initialization changed or failed. Completed evidence was preserved."
+                        "Creating the agent failed or gave a different agent. Finished trials were saved."
                     )
                     stop = True
                     break
@@ -829,7 +829,7 @@ async def run_workflow(
                 unreached = report["status"] == "inconclusive" and not report.get("issue") and not report["fault"]["triggered"]
                 if report["status"] in ("inconclusive", "cancelled", "timed_out") and not unreached:
                     batch["skippedReason"] = (
-                        "Stopped after an interrupted or inconclusive trial. Completed evidence was preserved."
+                        "Stopped because a trial was interrupted or could not be judged. Finished trials were saved."
                     )
                     stop = True
                     break

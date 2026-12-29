@@ -72,7 +72,7 @@ function failureCounts(runs: WorkflowReport[]) {
 
 /** Compare matched observations, never treat missing or changed evidence as a pass. */
 const MODEL_NOTE =
-  'Baseline and candidate used different models; differences may come from the model, not the agent.';
+  'The two reports used different models, so a difference may come from the model, not the agent.';
 const modelKey = (input: unknown) => {
   const parsed = workflowBatchSchema.safeParse(input);
   return parsed.success ? (parsed.data.baseline.execution?.model?.scriptSha256 ?? 'live') : undefined;
@@ -96,7 +96,7 @@ function compareBatches(
 ): WorkflowComparison {
   if (baseInput === undefined || candidateInput === undefined)
     return incompleteComparison(
-      'A baseline or candidate report is missing. Run both before gating regressions.',
+      'One of the two reports is missing. Run the tests on both versions, then compare.',
     );
   boundedJson(baseInput);
   boundedJson(candidateInput);
@@ -108,18 +108,18 @@ function compareBatches(
     conditions(base.baseline) !== conditions(candidate.baseline)
   )
     return incompleteComparison(
-      'Test conditions or agent identity changed. Review the suite and establish a matching baseline.',
+      'The test setup or the agent ID changed, so these reports cannot be compared. Run the same tests on both versions.',
     );
   if (base.baseline.status !== 'passed')
     return incompleteComparison(
-      'The baseline no-fault control did not pass. Establish a working baseline first.',
+      'In the base report, the agent failed even with no fault. Fix that first, then compare.',
     );
   if (candidate.baseline.status === 'failed')
     return {
       schemaVersion: 'workflow-comparison/1',
       status: 'regressed',
       reason:
-        'The candidate no-fault control regressed; its fault trials were skipped.',
+        'In the new report, the agent fails even with no fault, so its fault trials were skipped.',
       scenarios: [
         {
           id: 'baseline',
@@ -141,7 +141,7 @@ function compareBatches(
     );
   if (!complete(base) || !complete(candidate))
     return incompleteComparison(
-      'Trials are missing, interrupted, or did not reach their configured fault. Recovery is untested.',
+      'Some trials are missing, were interrupted, or never reached their fault, so recovery was not tested.',
     );
   const left = group(base.runs);
   const right = group(candidate.runs);
@@ -151,7 +151,7 @@ function compareBatches(
     [...left].some(([id, runs]) => right.get(id)?.length !== runs.length)
   )
     return incompleteComparison(
-      'Scenario sets or trial counts differ. Run matching scenarios with equal trial counts.',
+      'The reports have different scenarios or trial counts. Run the same scenarios with the same number of trials.',
     );
   const scenarios: ScenarioComparison[] = [];
   for (const [id, before] of left) {
@@ -162,7 +162,7 @@ function compareBatches(
       )
     )
       return incompleteComparison(
-        'Recorded scenario conditions differ despite the suite fingerprint. Review the evidence.',
+        'The scenarios recorded in these reports do not match. Check that neither file was edited.',
       );
     const a = failureCounts(before);
     const b = failureCounts(after);
@@ -193,7 +193,7 @@ function compareBatches(
     schemaVersion: 'workflow-comparison/1',
     status: regressions ? 'regressed' : 'no_regressions',
     reason: regressions
-      ? `${regressions} scenario(s) regressed against the baseline.`
+      ? `${regressions} scenario(s) got worse than the base report.`
       : improvementReason(scenarios),
     scenarios,
   };
@@ -203,7 +203,7 @@ function compareBatches(
 function improvementReason(scenarios: ScenarioComparison[]): string {
   const fewer = scenarios.filter((s) => s.candidateFailures < s.baseFailures);
   if (!fewer.length)
-    return 'No new failures in matched trials. Existing failures may remain.';
+    return 'No new failures. Existing failures may remain.';
   const list = (items: ScenarioComparison[]) =>
     items
       .map((s) => `${s.title} (${s.baseFailures} to ${s.candidateFailures} failed trials)`)
@@ -238,7 +238,7 @@ export function comparisonSummary(result: WorkflowComparison): string {
     '',
     escape(result.reason),
     '',
-    '| Scenario | Baseline failures | Candidate failures | Trials | Change |',
+    '| Scenario | Failures before | Failures after | Trials | Change |',
     '| --- | ---: | ---: | ---: | --- |',
     ...result.scenarios.map(
       (s) =>
@@ -252,7 +252,7 @@ export function comparisonSummary(result: WorkflowComparison): string {
           `- ${escape(s.title)}: increased failures for ${s.regressedChecks.map(escape).join(', ')}.`,
       ),
     '',
-    'Counts describe these observations, not statistical significance or a guarantee of reliability. Tool implementation equivalence requires review.',
+    'These counts cover only these trials. They do not prove the agent is reliable. TraceDojo does not check that both versions used the same tool code, so review that yourself.',
     '',
   ].join('\n');
 }

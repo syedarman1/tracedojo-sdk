@@ -71,7 +71,7 @@ def test_adapter_contract_errors_are_actionable():
     async def factory():
         return booking.create_agent()
 
-    with pytest.raises(TracedojoError, match="fresh agent"):
+    with pytest.raises(TracedojoError, match="new agent each time"):
         run_workflow_sync(booking_workflow(), SimpleAdapter(booking.tools, factory))
     with pytest.raises(SchemaError):
         run_workflow_sync(booking_workflow(), booking, trials=21)
@@ -84,7 +84,7 @@ def test_reused_or_changed_agents_stop_with_preserved_evidence():
     batch = run_workflow_sync(booking_workflow(), SimpleAdapter(booking.tools, lambda: shared))
     assert batch["baseline"]["status"] == "passed"
     assert batch["runs"] == []
-    assert batch["skippedReason"].startswith("Agent initialization changed")
+    assert batch["skippedReason"].startswith("Creating the agent failed or gave a different agent")
 
     versions = iter(["1", "2"])
 

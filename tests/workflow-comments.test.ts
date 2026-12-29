@@ -114,7 +114,7 @@ test('PR commenter creates once, updates its own bot comment and escapes untrust
   assert.equal(state.writes[0]!.type, 'create');
   assert.equal(state.writes[0]!.id, 7);
   assert.doesNotMatch(state.writes[0]!.body, /@everyone|<script>|\[click\]/);
-  assert.match(state.writes[0]!.body, /Known failures may remain/);
+  assert.match(state.writes[0]!.body, /Failures that were already on the base branch may remain/);
   state.report.status = 'regressed';
   state.report.scenarios[0]!.candidateFailures = 2;
   state.report.scenarios[0]!.status = 'regressed';
@@ -122,7 +122,7 @@ test('PR commenter creates once, updates its own bot comment and escapes untrust
   await comment(options);
   assert.equal(state.writes[1]!.type, 'update');
   assert.equal(state.writes[1]!.id, 42);
-  assert.match(state.writes[1]!.body, /1 scenario\(s\) regressed/);
+  assert.match(state.writes[1]!.body, /1 scenario\(s\) got worse than base/);
 });
 
 test('commenter ignores stale heads, bases, runs, reruns and closed PRs', async () => {

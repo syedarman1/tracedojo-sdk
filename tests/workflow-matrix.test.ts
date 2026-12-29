@@ -99,7 +99,7 @@ test('matrix validates bounds, ambiguous overrides, selection, and traversal', (
   });
   assert.throws(
     () => generateFaultMatrix(conflict, inventory),
-    /conflicting checks/,
+    /have different checks/,
   );
   const matrix = generateFaultMatrix(config, inventory);
   matrix.suites[0]!.id = '../private';

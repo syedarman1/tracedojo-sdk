@@ -55,7 +55,7 @@ import {
   comparisonSummary,
 } from "./compare.js";
 
-const help = `TraceDojo — test your agent against controlled tool failures
+const help = `TraceDojo — test your agent while its tools fail on purpose
 
   tracedojo demo
   tracedojo explain report.json                       # what failed, what the agent saw, what changed
@@ -86,17 +86,18 @@ const help = `TraceDojo — test your agent against controlled tool failures
 
 Uploads use TRACEDOJO_UPLOAD_TOKEN from your environment; credentials stay local.
 
-test runs a no-fault control followed by every configured scenario.
-  --trials 1–20 independent attempts per scenario (default 1)
-  --out    New JSON file; existing evidence is never overwritten
+test first runs your agent with no fault (the control), then runs every scenario.
+  --trials How many times to run each scenario, 1–20 (default 1)
+  --out    New JSON file; a saved report is never overwritten
            Default: .tracedojo/reports/<unique-id>.json
   --summary  Optional new Markdown summary file for CI
   --commit   Full lowercase Git SHA to label test/test-matrix reports for trends
   --scenarios  Optional comma-separated scenario IDs to run (default: all)
 
 proxy tests an unmodified agent process against its real MCP servers and model
-APIs. It starts the agent once per trial, injects the scenario's fault into MCP
-tool calls or model requests, and reads real state with your probe command.
+APIs. It starts the agent once per trial, causes the scenario's fault in MCP
+tool calls or model requests, and reads your real data with your probe command
+(a command you write that prints the current data as JSON).
   --config  proxy/1 file (default dojo/proxy.json); --trials, --out, --summary,
             --commit as for test; --port local listener (default 7357)
 proxy connect <server> is the MCP server command to put in your agent's MCP
@@ -104,45 +105,49 @@ config; it pipes stdio to the running proxy. HTTP MCP clients can use
 http://127.0.0.1:<port>/mcp/<server> instead. Model SDKs read OPENAI_BASE_URL
 and ANTHROPIC_BASE_URL, which the proxy sets for the agent process.
 
-matrix reads declared tool kinds and generates editable suites without running an agent.
+matrix reads which of your tools read and which write, then generates test files
+you can edit. It does not run an agent.
   --config  Task, starting state, checks, and optional existing scenarios
   --tools   Optional comma-separated tool names (default: every declared tool)
-  --faults  Optional comma-separated fault types; stale_read is opt-in
+  --faults  Optional comma-separated fault types; stale_read only runs if you list it
 matrix proxy.json --discover lists tools from the config's real MCP servers
 (tools/list only), takes kinds from readOnlyHint (no hint means write), and
 writes a NEW proxy config next to it (default proxy.matrix.json) with up to 10
 scenarios. --tools and --faults filter; cases that do not fit are listed.
-test-matrix saves a normal report per suite plus index.json in a NEW directory.
-Review generated scenarios and expected outcomes before running paid model adapters.
+test-matrix saves one report per tool plus index.json in a NEW directory.
+Review the generated scenarios and expected results before running an adapter that
+calls a paid model.
 
 init --fault-pack adds the template's fault pack: service-specific errors such
 as Stripe 429 lock_timeout or Postgres 40001, after the eight standard scenarios.
 Packs ship for: ${faultPackIds.join(", ")}.
 
-init --ci creates test/comment workflows and a trusted comment script under .github/.
+init --ci adds GitHub workflows under .github/ that run the tests and comment on PRs.
 Existing files are never overwritten. Merge this setup to the default branch first.
 Install the SDK in your npm project and commit its lockfile before enabling CI.
 
-The adapter is trusted local JavaScript (.mjs/.js). It can access your environment
-and network. Simulated tools may be async and must operate only on their state
-draft. Deadlines are cooperative, not process isolation. Model API calls in your
-adapter may incur provider charges; the shipped reference agent uses no API.
+The adapter is your own JavaScript file (.mjs/.js) that connects your agent and its
+simulated tools to TraceDojo. It runs with your permissions, so it can use your
+environment and network. Simulated tools may be async and must change only the copy
+of the data they are given. Time limits cannot stop code that never yields. Model
+API calls in your adapter may cost money; the example agent makes none.
 
-import reads one trace and creates a runnable playback scaffold with TODOs and
-observed signatures. Recorded outputs do not establish correctness. Review the
-task, starting state, tool implementations, and outcome checks.
+import reads one trace (a recording of an agent run) and creates a starter test that
+plays the recorded tool calls back, with TODOs to finish. A recorded result is not
+proof that it was right. Review the task, starting data, tools, and checks.
   --format     auto (default), langsmith, otel (OTLP JSON or JSON Lines), or json
                (a calls array, or an OpenAI or Anthropic messages transcript)
-  --draft-only Write a JSON review draft instead of a scaffold
+  --draft-only Write a JSON draft to review instead of a starter test
 import-langsmith is import --format langsmith.
 
-replay imports a trace and runs its playback with no setup: a no-fault control,
-then a timeout on the first call that passes when playback reports it.
+replay imports a trace and plays it back with no setup: once with no fault, then
+with a timeout on the first call, which passes when the playback reports it.
   --format  as for import; --out, --summary, --commit as for test
-  --dojo    Keep the scaffold in this new directory (default: a temporary one)
+  --dojo    Keep the starter test in this new directory (default: a temporary one)
 
-Exit codes: 0 pass, 1 failed checks, 2 invalid input, 3 incomplete/inconclusive.
-demo exits 0 when it reproduces both the expected failure and the passing fix.
+Exit codes: 0 pass, 1 failed checks, 2 invalid input, 3 incomplete
+(something did not run or could not be tested, so there is no pass or fail).
+demo exits 0 when it shows both the expected failure and the working fix.
 `;
 
 async function readJson(file: string) {
@@ -258,7 +263,7 @@ async function main() {
     );
     const adapter = resolve(values.adapter ?? "dojo/adapter.mjs");
     if (!/\.(?:mjs|js)$/.test(adapter) || !(await stat(adapter)).isFile())
-      throw new Error("Use a trusted local .mjs or .js adapter module.");
+      throw new Error("--adapter must be a local .mjs or .js file.");
     if (command === "matrix") {
       const destination = resolve(
         values.out ?? `.tracedojo/matrices/${randomUUID()}.json`,
@@ -284,11 +289,11 @@ async function main() {
           : {}),
       });
       console.log(
-        `Generated ${matrix.suites.length} tool suites, ${matrix.suites.reduce((count, suite) => count + suite.workflow.scenarios.length, 0)} scenarios. Generation does not invoke agents or tool handlers; importing the adapter still executes local code.`,
+        `Generated tests for ${matrix.suites.length} tools, ${matrix.suites.reduce((count, suite) => count + suite.workflow.scenarios.length, 0)} scenarios. This did not run your agent or its tools, but loading the adapter does run its top-level code.`,
       );
       console.log(`Matrix: ${destination}`);
       console.log(
-        "Review expectations before running test-matrix. Original scenarios are preserved in your source config. A generated case copies check adjustments from the hand-written scenario with the same fault, and copies skipChecks from the same fault kind on another tool of that service. Prompt injections need a reviewed payload; stale reads are opt-in and require history.",
+        "Review the expected results before running test-matrix. Your own scenarios stay in your source config. A generated case copies its check changes from your scenario with the same fault, and its skipChecks from the same kind of fault on another tool of that service. Prompt injection needs a payload you have reviewed. Stale reads run only if you ask for them, and need an earlier read to repeat.",
       );
     } else {
       const destination = resolve(
@@ -567,13 +572,13 @@ async function main() {
       "A booking succeeded. Its confirmation timed out. The agent retried.",
     );
     console.log(
-      `Before: ${before.runs[0]!.status} — ${before.runs[0]!.metrics.mutations} committed writes; duplicate booking.`,
+      `Before: ${before.runs[0]!.status}. ${before.runs[0]!.metrics.mutations} bookings saved, so the customer was booked twice.`,
     );
     console.log(
-      `After:  ${after.runs[0]!.status} — ${after.runs[0]!.metrics.mutations} committed write; the retry reused the original booking.`,
+      `After:  ${after.runs[0]!.status}. ${after.runs[0]!.metrics.mutations} booking saved. The retry found the first booking and reused it.`,
     );
     console.log(
-      "Both no-fault controls passed. Scripted example; no model calls.",
+      "Both versions pass when nothing goes wrong. Scripted example; no model calls.",
     );
     // `npx tracedojo@X` runs this SDK's own bin, not the wrapper, so pin to this
     // version. The wrapper and the SDK always share it (the journey gate checks).
@@ -598,7 +603,7 @@ async function main() {
       resolve(values.out!),
     );
     console.log(
-      `Created a runnable playback scaffold: ${result.tools} tool stubs, ${result.calls} observed calls. See README.md for the test command and TODOs. This does not test your actual agent yet.`,
+      `Created a starter test that plays back ${result.calls} recorded calls to ${result.tools} placeholder tools. See README.md for the test command and TODOs. It does not test your real agent yet.`,
     );
     return;
   }
@@ -636,7 +641,7 @@ async function main() {
       !/\.(?:mjs|js)$/.test(values.adapter) ||
       !(await stat(resolve(values.adapter))).isFile()
     )
-      throw new Error("Use a trusted local .mjs or .js adapter module.");
+      throw new Error("--adapter must be a local .mjs or .js file.");
   }
   const destination = resolve(
     values.out ?? `.tracedojo/reports/${randomUUID()}.json`,
@@ -663,7 +668,7 @@ async function main() {
       await output.writeFile(JSON.stringify(draft, null, 2) + "\n");
       saved = true;
       console.log(
-        `Saved a review draft with ${draft.observedCalls.length} observed tool calls. Supply starting state, tools, and checks before running.`,
+        `Saved a draft to review with ${draft.observedCalls.length} recorded tool calls. Add starting data, tools, and checks before running it.`,
       );
       return;
     }
@@ -736,7 +741,7 @@ main().catch((error: unknown) => {
   // the input is wrong and the rule it broke, never the values.
   const exists = (error as { code?: string; path?: string } | null)?.code;
   const generic =
-    "Invalid input or output. Check the file paths, JSON, and workflow contract.";
+    "Invalid input or output. Check the file paths, the JSON, and the workflow file's fields.";
   const safe =
     exists === "EEXIST"
       ? existingOutput((error as { path?: string }).path)
@@ -898,7 +903,7 @@ async function replay(
       );
     if (kept)
       console.log(
-        `Scaffold kept in ${directory}. Its README.md lists the TODOs that turn it into a test of your agent.`,
+        `Starter test kept in ${directory}. Its README.md lists the TODOs that turn it into a test of your agent.`,
       );
     process.exitCode = workflowExitCode(batch);
   } finally {

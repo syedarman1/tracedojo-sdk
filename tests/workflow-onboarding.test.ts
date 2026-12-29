@@ -84,11 +84,11 @@ test('CI summary distinguishes repeated trials, unreached faults and failed cont
   unreachable.scenarios[0].fault.occurrence = 99;
   const incomplete = workflowSummary(await runWorkflow(unreachable, starter));
   assert.match(incomplete, /TraceDojo: Incomplete/);
-  assert.match(incomplete, /fault was not reached/);
+  assert.match(incomplete, /never reached this fault/);
   const broken = structuredClone(config);
   broken.checks[0].expected = 2;
   const blocked = workflowSummary(await runWorkflow(broken, starter));
-  assert.match(blocked, /No-fault control: \*\*failed\*\*/);
+  assert.match(blocked, /No fault \(the control run\): \*\*failed\*\*/);
   assert.match(blocked, /0\/5/);
   assert.match(blocked, /Exactly one booking/);
 });
@@ -148,7 +148,7 @@ test('docs explain running without a model key, and the script example parses', 
     "Model: scripted stand-in. This tests your agent's code, not a real model's judgment.",
     'The agent never called the scripted model.',
     'model-stub --script',
-    'Baseline and candidate used different models',
+    'The two reports used different models',
     'ChatOpenAI()',
     'new OpenAI()',
     '"script": "model-script.json"',

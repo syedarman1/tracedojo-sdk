@@ -389,7 +389,7 @@ test('a failed no-fault control skips every fault trial', async () => {
     assert.equal(batch.runs.length, 0);
     // A control that fails every time is tried three times before giving up.
     assert.equal(batch.failedControls?.length, 2);
-    assert.match(batch.skippedReason!, /control did not pass in 3 attempts/);
+    assert.match(batch.skippedReason!, /failed 3 times with no fault/);
   } finally {
     await s.cleanup();
   }

@@ -223,7 +223,7 @@ export function createAgent() {
 `;
   const readme = `# ${spec.title}: ${spec.workflow.title}
 
-A stateful, in-memory simulation of the ${spec.api.name} (${spec.api.version}). No model calls or real services.
+A simulation of the ${spec.api.name} (${spec.api.version}) that keeps its data in memory. No model calls or real services.
 
 Run from your repository with the SDK installed:
 
@@ -237,7 +237,7 @@ ${
     ? `
 ## ${pack.title}
 
-This workflow also includes the ${spec.title} fault pack: ${pack.scenarios.length} errors the real service returns, injected with the \`service_error\` fault. "Applied" errors arrive after the write committed, so the outcome is ambiguous to the agent.
+This workflow also includes the ${spec.title} fault pack: ${pack.scenarios.length} errors the real service returns, caused with the \`service_error\` fault. An "applied" error arrives after the write was saved, so the agent cannot tell from the error that it worked.
 
 ${pack.scenarios
   .map(
@@ -264,7 +264,7 @@ Shapes, idempotency and error codes follow ${spec.api.docs}. Errors marked \`ver
 
 If your agent also uses another service, combine two simulations: \`npx tracedojo init --template ${id}+${id === "slack" ? "stripe" : "slack"}\` (any two of the ${simulationIds.length} work).
 
-Local adapters are trusted code, not sandboxed. Add .tracedojo/ to .gitignore; reports can contain application data.
+The adapter runs with your permissions, not in a sandbox. Add .tracedojo/ to .gitignore; reports can contain application data.
 `;
   return {
     "workflow.json": JSON.stringify(sim.workflow({ faultPack }), null, 2) + "\n",
@@ -446,7 +446,7 @@ export function createAgent() {
 `;
   const readme = `# ${workflow.title}
 
-Stateful, in-memory ${nameA} and ${nameB} simulations in one workflow, for an agent that uses both. No model calls or real services.
+Simulations of ${nameA} and ${nameB} in one workflow, for an agent that uses both. They keep their data in memory. No model calls or real services.
 
 Run from your repository with the SDK installed:
 
@@ -454,11 +454,11 @@ Run from your repository with the SDK installed:
 npx --no-install tracedojo test --config PATH/workflow.json --adapter PATH/adapter.mjs --out .tracedojo/first-report.json
 \`\`\`
 
-Replace PATH with this directory. The scenarios fault each service's main write: \`${a.main}\` and \`${b.main}\`. They cover a lost confirmation, a request timeout, temporary unavailability, a truncated response, and that write's revoked-permission and duplicate-delivery cases when the service defines them.
+Replace PATH with this directory. The scenarios make each service's main write fail: \`${a.main}\` and \`${b.main}\`. They cover a lost confirmation, a request timeout, temporary unavailability, a truncated response, and that write's revoked-permission and duplicate-delivery cases when the service defines them.
 
 Checks come from each service: record counts and records that must stay untouched, plus a completion check. Add checks for the exact records your agent should write.
 
-If your agent never calls one of those tools, its scenarios are reported as inconclusive and the run exits 3. Remove those scenarios from \`workflow.json\`, or point them at a tool your agent does call.
+If your agent never calls one of those tools, its scenarios are reported as inconclusive (not tested) and the run exits 3. Remove those scenarios from \`workflow.json\`, or point them at a tool your agent does call.
 
 ## The bugs to reproduce
 
@@ -467,7 +467,7 @@ If your agent never calls one of those tools, its scenarios are reported as inco
 
 In \`adapter.mjs\`, change \`variant\` to \`'broken'\`. Four scenarios fail: both lost confirmations and both truncated responses, because each retry creates a second refund or post. Change it back to pass.
 
-Local adapters are trusted code, not sandboxed. Add .tracedojo/ to .gitignore; reports can contain application data.
+The adapter runs with your permissions, not in a sandbox. Add .tracedojo/ to .gitignore; reports can contain application data.
 `;
   return {
     "workflow.json": JSON.stringify(workflow, null, 2) + "\n",
@@ -643,6 +643,6 @@ export async function worldFiles(
     "adapter.mjs": template
       .replace("/* DEFINITION */ {}", JSON.stringify(definition, null, 2))
       .replace("/* EFFECT */", world.effect),
-    "README.md": `# ${world.title}\n\nSynthetic, in-memory starter. No model calls or real services.\n\nRun from your repository with the SDK installed:\n\n\`\`\`sh\nnpx --no-install tracedojo test --config PATH/workflow.json --adapter PATH/adapter.mjs --out .tracedojo/first-report.json\n\`\`\`\n\nReplace PATH with this directory. Five scenarios cover lost confirmation, request timeout, temporary unavailability, malformed responses, and revoked permission.\n\nTo reproduce the bug, change \`operationKey: 'one-operation'\` to \`operationKey: String(attempt)\` in the reference agent. The lost-confirmation and malformed-response scenarios fail. Restore the stable key to pass.\n\nThe simulated tool accepts only this fixture's target and payload. Expand validation and state transitions for your application; these are starting points, not full service emulators. Replace createAgent with your agent and route all tools through context.call. Keep each trial's conversation state inside the factory. Review task, state, and checks independently of recorded outputs.\n\nHandlers may return promises and only mutate their state draft; await asynchronous work before returning. Local adapters are trusted code, not sandboxed. Add .tracedojo/ to .gitignore; reports can contain application data.\n`,
+    "README.md": `# ${world.title}\n\nA small example with made-up data kept in memory. No model calls or real services.\n\nRun from your repository with the SDK installed:\n\n\`\`\`sh\nnpx --no-install tracedojo test --config PATH/workflow.json --adapter PATH/adapter.mjs --out .tracedojo/first-report.json\n\`\`\`\n\nReplace PATH with this directory. Five scenarios cover lost confirmation, request timeout, temporary unavailability, malformed responses, and revoked permission.\n\nTo reproduce the bug, change \`operationKey: 'one-operation'\` to \`operationKey: String(attempt)\` in the reference agent. The lost-confirmation and malformed-response scenarios fail. Restore the stable key to pass.\n\nThe simulated tool accepts only the inputs this example uses. Extend it to match your application; it is a starting point, not a full copy of the service. Replace createAgent with your agent and send all tool calls through context.call. Keep each trial's conversation inside createAgent. Write the task, starting data, and checks yourself instead of copying recorded outputs.\n\nTools may be async and may only change the copy of the data they are given; await any async work before returning. The adapter runs with your permissions, not in a sandbox. Add .tracedojo/ to .gitignore; reports can contain application data.\n`,
   };
 }

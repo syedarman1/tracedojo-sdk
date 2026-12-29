@@ -464,7 +464,7 @@ export const workflowSchema = z
     (w) =>
       new Set(w.scenarios.map((s) => s.id)).size === w.scenarios.length &&
       w.scenarios.every((s) => s.id !== 'baseline' && s.fault.type !== 'none'),
-    'Scenario IDs must be unique and cannot use the reserved baseline.',
+    'Scenario IDs must be unique, and "baseline" is reserved.',
   )
   .superRefine((w, ctx) => {
     for (const scenario of w.scenarios) {
@@ -1044,7 +1044,7 @@ export const workflowReportSchema = z
     )
       ctx.addIssue({
         code: 'custom',
-        message: 'Report outcomes contradict their recorded evidence.',
+        message: 'This report\'s results do not match its recorded events.',
       });
   });
 export type WorkflowReport = z.infer<typeof workflowReportSchema>;
@@ -1099,7 +1099,7 @@ export const workflowBatchSchema = z
     )
       ctx.addIssue({
         code: 'custom',
-        message: 'Batch evidence is inconsistent.',
+        message: 'The runs in this report do not belong together.',
       });
   });
 export type WorkflowBatch = z.infer<typeof workflowBatchSchema>;

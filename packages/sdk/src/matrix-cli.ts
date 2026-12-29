@@ -25,7 +25,7 @@ async function loadAdapter(path: string): Promise<WorkflowAdapter> {
     return await import(pathToFileURL(path).href);
   } catch {
     throw new Error(
-      'Could not load the trusted local adapter. Check its syntax and dependencies.',
+      'Could not load the adapter. Check its syntax and installed dependencies.',
     );
   }
 }
@@ -51,7 +51,7 @@ export async function writeFaultMatrix(
       Array.isArray(adapter.tools)
     )
       throw new Error(
-        'The adapter must export a tools object with read/write declarations.',
+        'The adapter must export a tools object that marks each tool as read or write.',
       );
     const matrix = generateFaultMatrix(
       input,
@@ -64,7 +64,7 @@ export async function writeFaultMatrix(
     const serialized = JSON.stringify(matrix, null, 2) + '\n';
     if (Buffer.byteLength(serialized) > 5_000_000)
       throw new Error(
-        'Generated matrix exceeds 5 MB. Select fewer tools or reduce fixture data.',
+        'Generated matrix exceeds 5 MB. Select fewer tools or use less test data.',
       );
     await file.writeFile(serialized);
     saved = true;
@@ -183,7 +183,7 @@ async function runMatrixSuites(
           )
         ) {
           reason =
-            'Stopped after a failed control or interrupted suite; remaining suites were not run.';
+            'Stopped because a run with no fault (the control) failed or a run was interrupted. The remaining tools were not tested.';
           break;
         }
       } catch {
@@ -191,7 +191,7 @@ async function runMatrixSuites(
         // Keep completed suites and describe missing evidence without printing
         // adapter errors, which may contain secrets or private model responses.
         reason =
-          'A suite could not produce valid evidence; remaining suites were not run.';
+          'Stopped because one tool\'s tests could not produce a valid report. The remaining tools were not tested.';
         break;
       }
     }

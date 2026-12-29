@@ -167,7 +167,7 @@ const line = (point: TrendPoint, commit?: Commit) => {
   const trials = point.passed + point.failed + point.incomplete;
   const result =
     point.passRate === null
-      ? `inconclusive (${point.reason ?? 'incomplete evidence'})`
+      ? `inconclusive (${point.reason ?? 'trials missing'})`
       : `${outcome(point)}, ${point.passed} of ${trials} trials passed (${Math.round(point.passRate)}%)`;
   const about = commit ? ` "${commit.subject}" (${commit.author}, ${commit.date})` : '';
   return `- ${short(point.commitSha)}${about}: ${result}`;
@@ -292,7 +292,7 @@ export async function scenarioHistory(
         'Verdict: Git history is unavailable here, so commits are ordered by report time and no culprit range is given.',
       );
     else if (!newest)
-      out.push('Verdict: no conclusive commit-labelled result on this branch.');
+      out.push('Verdict: no report with a commit label on this branch has a clear pass or fail.');
     else if (outcome(newest) === 'passed')
       out.push(
         `Verdict: passing at the newest recorded commit on this branch, ${short(newest.commitSha)}.`,
@@ -303,7 +303,7 @@ export async function scenarioHistory(
         lastPassIndex--;
       if (lastPassIndex === -1)
         out.push(
-          `Verdict: failing in every recorded commit on this branch, back to ${short(conclusive[0]!.commitSha)}. No passing commit is recorded to bisect from; run_tests on an older commit to find one.`,
+          `Verdict: failing in every recorded commit on this branch, back to ${short(conclusive[0]!.commitSha)}. No passing commit is recorded to compare with; call run_tests on an older commit to find one.`,
         );
       else {
         const good = conclusive[lastPassIndex]!;
@@ -350,7 +350,7 @@ export async function scenarioHistory(
   }
   return [
     ...sections,
-    'A failed point means at least one trial failed under the fault. A point is inconclusive when its no-fault control failed or trials are missing.',
+    'A failed point means at least one trial failed under the fault. A point is inconclusive (no clear pass or fail) when the run with no fault failed or trials are missing.',
     unlabelledNote,
   ]
     .filter(Boolean)
