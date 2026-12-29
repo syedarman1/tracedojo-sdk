@@ -46,12 +46,12 @@ const isObject = (value: unknown): value is { [key: string]: Json } =>
 
 const escape = (key: string) => key.replace(/~/g, '~0').replace(/\//g, '~1');
 const toPointer = (path: string[]) => path.map((key) => `/${escape(key)}`).join('');
-const parsePointer = (pointer: string) =>
+export const parsePointer = (pointer: string) =>
   pointer
     .split('/')
     .slice(1)
     .map((key) => key.replace(/~1/g, '/').replace(/~0/g, '~'));
-const matches = (pattern: string[], path: string[]) =>
+export const matches = (pattern: string[], path: string[]) =>
   pattern.length <= path.length && pattern.every((key, i) => key === '*' || key === path[i]);
 
 type Measure = { kind: 'length' | 'number'; value: number };

@@ -52,7 +52,7 @@ export type ServerHandler = (argv: string[]) => Promise<number>;
 export const BAD_INPUT = 2;
 
 /** 0 every case passed, 1 any failed, 3 nothing failed but something was inconclusive (or nothing ran). */
-export function serverExitCode(report: ServerReport): 0 | 1 | 3 {
+export function serverExitCode(report: { cases: { verdict: ServerVerdict }[] }): 0 | 1 | 3 {
   if (report.cases.some((c) => c.verdict === 'fail')) return 1;
   if (!report.cases.length || report.cases.some((c) => c.verdict === 'inconclusive'))
     return 3;

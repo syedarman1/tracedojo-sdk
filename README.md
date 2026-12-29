@@ -168,6 +168,27 @@ from. See
 [Test your MCP server](https://tracedojo.com/docs#test-your-mcp-server) for the
 config.
 
+## Test your webhooks
+
+Payment providers can send the same webhook twice, or an old one last. Does your
+app add the credits twice, or bring a canceled plan back?
+
+```sh
+npm install --save-dev --save-exact @tracedojo/sdk
+npx tracedojo webhook demo                 # bundled credits app, buggy then fixed
+npx tracedojo webhook retry webhook.json   # your app, your database
+```
+
+```text
+FAIL         buy 100 credits: sent twice
+  Delivered once, /users/*/credits was 100. Sent twice, it was 200.
+```
+
+It signs and sends the events itself, repeats them, overlaps them and reorders
+them, and reads your database each time. Stripe, GitHub, Shopify and Standard
+Webhooks signatures are built in. Needs 0.11.0 or later. See
+[the webhook guide](https://github.com/syedarman1/tracedojo-sdk/blob/main/docs/WEBHOOKS.md).
+
 ## Gate pull requests
 
 ```sh

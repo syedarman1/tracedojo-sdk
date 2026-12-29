@@ -49,6 +49,7 @@ import { describeIssues } from "./issues.js";
 import { ZodError } from "zod";
 import { connectStdio, DEFAULT_PROXY_PORT, runProxy } from "./proxy/run.js";
 import { runServerCli } from "./server/cli.js";
+import { runWebhookCli } from "./webhook/cli.js";
 import {
   compareWorkflowBatches,
   comparisonExitCode,
@@ -76,6 +77,7 @@ const help = `TraceDojo — test your agent against controlled tool failures
   tracedojo proxy --config dojo/proxy.json --out proxy-report.json
   tracedojo proxy connect booking
   tracedojo server <init|scan|retry|demo>                  # check the MCP server side
+  tracedojo webhook <retry|demo>                          # does a repeated webhook count once?
   tracedojo compare --base main-report.json --candidate pr-report.json --out comparison.json --summary comparison.md
   tracedojo import trace.json --out imported-dojo       # LangSmith, OpenTelemetry, or JSON
   tracedojo replay trace.json --out replay-report.json  # import and run in one step
@@ -185,6 +187,10 @@ function traceFormat(value: string | undefined): TraceFormat {
 async function main() {
   if (process.argv[2] === "server") {
     process.exitCode = await runServerCli(process.argv.slice(3));
+    return;
+  }
+  if (process.argv[2] === "webhook") {
+    process.exitCode = await runWebhookCli(process.argv.slice(3));
     return;
   }
   const { values, positionals } = parseArgs({

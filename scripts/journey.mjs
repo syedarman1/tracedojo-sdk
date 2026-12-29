@@ -601,6 +601,13 @@ async function serverJourney(c, jsProject) {
     assert.ok(output.includes('2 passed, 0 failed, 0 inconclusive.'), output);
   });
 
+  await check('`tracedojo webhook demo` exits 0: the buggy app adds credits twice, the fixed one once', async () => {
+    const output = await cli(c, ['webhook', 'demo'], project, 0);
+    const guide = await readFile(join(repository, 'docs/WEBHOOKS.md'), 'utf8');
+    const line = 'Delivered once, /users/*/credits was 100. Sent twice, it was 200.';
+    assert.ok(output.includes(line) && guide.includes(line), output);
+    assert.ok(output.includes('3 passed, 0 failed, 0 inconclusive.'), output);
+  });
   await check('the bundled payments server is where the docs say it is', async () => {
     for (const file of ['payments-server.mjs', 'payments-tools.mjs', 'state.mjs']) {
       assert.ok(docs.includes(file), `docs no longer name ${file}`);

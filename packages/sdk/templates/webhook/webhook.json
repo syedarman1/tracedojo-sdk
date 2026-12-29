@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "webhook/1",
+  "id": "credits",
+  "url": "http://127.0.0.1:4242/webhook",
+  "sign": { "type": "stripe", "secret": "whsec_test" },
+  "state": { "sqlite": "credits.db" },
+  "flows": [
+    {
+      "name": "buy 100 credits",
+      "events": [
+        {
+          "body": {
+            "id": "evt_1",
+            "object": "event",
+            "type": "checkout.session.completed",
+            "livemode": false,
+            "data": {
+              "object": { "id": "cs_test_1", "object": "checkout.session", "client_reference_id": "user_1", "payment_status": "paid" }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
