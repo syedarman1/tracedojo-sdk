@@ -2,8 +2,8 @@
 
 # Your first TraceDojo workflow
 
-This folder holds a booking workflow (`workflow.json`) and a simulated tool and
-reference agent (`adapter.py`). Run it from the folder above this one:
+This folder holds a booking test (`workflow.json`) and a file with a simulated tool
+and an example agent (`adapter.py`). Run it from the folder above this one:
 
 ```sh
 tracedojo test --config dojo/workflow.json --adapter dojo/adapter.py --out .tracedojo/first-report.json

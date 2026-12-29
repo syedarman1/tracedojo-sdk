@@ -1,13 +1,13 @@
 # Your first TraceDojo workflow
 
-This is a scripted booking agent with synthetic data. It makes no model calls.
+This is a scripted booking agent with made-up data. It makes no model calls.
 Run from your repository root, with `@tracedojo/sdk` installed:
 
 ```sh
 npx --no-install tracedojo test --config dojo/workflow.json --adapter dojo/adapter.mjs --out .tracedojo/first-report.json
 ```
 
-If you chose another directory, replace `dojo` in the command. Each invocation
+If you chose another directory, replace `dojo` in the command. Each run
 saves a new report in `.tracedojo/reports/`. Add `.tracedojo/` to your repository's
 `.gitignore`; reports can contain application data.
 
@@ -27,26 +27,27 @@ npx --no-install tracedojo compare --base .tracedojo/broken.json --candidate .tr
 The [setup guide](https://tracedojo.com/docs) walks through the same steps.
 
 Import each report on the TraceDojo Workflows page. Select lost confirmation
-or the malformed response, open its failed check, and view the supporting
-events. Compare both failures with the fix.
+or the malformed response, open its failed check, and look at the events behind
+it. Compare both failures with the fix.
 
 ## Connect your application
 
-1. Replace `workflow.json` with your task, synthetic starting state, outcome checks,
-   and tool failures. Scenario checks add to the top-level checks; use `skipChecks`
+1. Replace `workflow.json` with your task, made-up starting data, checks, and tool
+   failures. Scenario checks add to the top-level checks; use `skipChecks`
    to drop the ones a fault makes wrong, as the permission-revoked scenario does.
-2. Replace `tools` with in-memory simulations of your tool behavior. Handlers may
-   return promises and receive cancellation through the third argument's signal.
-   Successful writes commit their state draft; errors discard it. Do not connect
-   these handlers to production services.
-3. Replace `createAgent().run()` with your decision loop. Pass `context.task` to the
-   agent and route **every** tool invocation through `context.call(name, args)`.
-   Use `context.signal` for cancellation. Return a structured completion.
+2. Replace `tools` with simulations of your own tools that keep their data in memory.
+   Tools may be async, and the third argument's `signal` tells them when to stop.
+   Each tool works on a copy of the data: a successful write is saved, and an error
+   throws its changes away. Do not connect these tools to production services.
+3. Replace `createAgent().run()` with your agent. Pass `context.task` to it and send
+   **every** tool call through `context.call(name, args)`. Use `context.signal` for
+   cancellation. Return `{ status, message, output? }`.
 4. Keep conversation state inside `createAgent()` so every trial starts fresh.
    Update the agent version when changing its implementation.
 
-Your adapter is trusted local code. It can access your environment and network;
-model calls you add may cost money. Limits are cooperative, not a code sandbox.
+Your adapter runs with your permissions, so it can use your environment and network.
+Model calls you add may cost money. Time limits cannot stop code that never yields,
+and this is not a sandbox.
 LangChain tools can be wrapped with `@tracedojo/sdk/langchain`.
 
 ## Pull-request checks
@@ -54,20 +55,20 @@ LangChain tools can be wrapped with `@tracedojo/sdk/langchain`.
 If initialized with `--ci`, `.github/workflows/tracedojo.yml` runs this workflow
 with three trials per fault. Commit your adapter, config, package manifest,
 lockfile, and the SDK tarball if installed from a local archive. The SDK dependency
-must be reproducible on a fresh runner; a link to a folder on your laptop will fail.
+must install on a new machine; a link to a folder on your laptop will fail.
 
-The PR job compares against a report for the exact base commit and fails on new
-regressions or incomplete comparisons. Known failures remain visible. Base-branch
-runs still require all checks to pass. Reports are kept for 30 days. Merge the
+The PR job compares against the report for the exact base commit. It fails if anything
+got worse or could not be compared. Older failures stay visible. Runs on the base
+branch still require all checks to pass. Reports are kept for 30 days. Merge the
 generated test/comment workflows and `.github/tracedojo/comment.cjs` to the
-default branch first. The separate comment workflow updates one PR comment using
-trusted default-branch code. Missing baseline artifacts require rerunning the
-base workflow. Configure the check in branch protection to enforce it on merges.
-Review artifact contents and repository visibility
-before adding private fixtures. The supplied setup needs no secrets. Opt into
-paid model calls separately; never expose credentials to untrusted pull requests.
+default branch first. A separate workflow keeps one PR comment up to date, using the
+script from the default branch, not from the PR. If the base report is missing, rerun
+the base branch's workflow. To block merges on this check, require it in branch
+protection. Check who can see your repository and its saved reports before adding
+private data. This setup needs no secrets. If you add paid model calls, never expose
+their credentials to untrusted pull requests.
 
 Exit codes: 0 passed, 1 failed checks, 2 invalid setup/input, 3 incomplete results.
-Reports preserve individual trials; new assertion failures cannot cancel each other out.
+Reports keep every trial. A check that improves does not cancel out one that newly fails.
 
 Full setup: https://tracedojo.com/docs

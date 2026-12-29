@@ -40,4 +40,4 @@ Run the same test command. It exits 1: in the lost-confirmation and malformed sc
 
 Replace `createAgent` with your agent and `tools` with simulations of your services, and route every tool call through `context.call`. Write `model-script.json` as the plan you expect your model to follow; see https://tracedojo.com/docs#run-without-a-model-key for the format. When you have a key, remove `model` from `workflow.json` to run the same suite against your real model.
 
-Local adapters are trusted code, not sandboxed. Add .tracedojo/ to .gitignore; reports can contain application data.
+The adapter runs with your permissions, not in a sandbox. Add .tracedojo/ to .gitignore; reports can contain application data.

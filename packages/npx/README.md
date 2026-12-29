@@ -2,7 +2,7 @@
 
 A booking succeeds. Its confirmation times out. Your agent retries and books twice.
 
-TraceDojo reproduces that failure, shows what actually changed, and checks the fix.
+TraceDojo makes that failure happen on purpose, shows what actually changed, and checks the fix.
 
 ```sh
 npx tracedojo@0.10.0 demo

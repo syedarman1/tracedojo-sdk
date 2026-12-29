@@ -3,9 +3,18 @@
 
 # Test your agent with TraceDojo
 
-TraceDojo runs your agent against tools you simulate. It injects a controlled
-failure, records both visible responses and committed state, and checks the result.
-The SDK runs locally or in CI; the dashboard inspects its reports.
+TraceDojo runs your agent against tools you simulate and makes one of them fail
+on purpose. It records what the agent saw and what really changed, then checks
+the result. The SDK runs on your machine or in CI. The dashboard shows the reports.
+
+A few words this guide uses:
+
+- **Fault:** a failure TraceDojo causes on purpose, such as a lost reply.
+- **Control:** a run with no fault. It has to pass before any fault is tried.
+- **State:** the data your tools read and write, such as a list of bookings.
+- **Adapter:** the file that connects your agent and its tools to TraceDojo.
+- **Inconclusive:** no pass or fail, because the fault never happened or the run
+  could not be judged.
 
 Already have an agent? Install the SDK below, then go to
 [Connect your agent](#connect-your-agent) to route its tool calls through
@@ -23,7 +32,7 @@ npx tracedojo@0.10.0 test
 npx tracedojo@0.10.0 demo
 ```
 
-For reproducible CI, use an existing npm project or run `npm init -y` first:
+To get the same install in CI every time, use an existing npm project or run `npm init -y` first:
 
 ```sh
 npm install --save-dev --save-exact @tracedojo/sdk@0.10.0
@@ -32,13 +41,13 @@ npx --no-install tracedojo test --out .tracedojo/first-report.json
 ```
 
 Commit `package.json`, `package-lock.json`, `dojo/`, and the generated `.github/`
-files so a fresh CI runner can reproduce the installation. Add `.tracedojo/` to
+files so CI installs the same versions. Add `.tracedojo/` to
 `.gitignore`. Do not use a dependency that links to a folder on your laptop.
 
 `init` creates a new directory and never overwrites an existing one. `--ci` also
-creates test and comment workflows plus a comment script. If any destination exists,
-setup rolls back its new files and preserves existing files. Use `init` without
-`--ci` to add a separate example, then adapt your
+creates test and comment workflows plus a comment script. If any of those files
+already exists, `init` removes what it just created and leaves yours alone. Use
+`init` without `--ci` to add a separate example, then adapt your
 existing workflow. `--out tests/dojo` chooses another starter directory; pass the
 matching `--config` and `--adapter` paths to `test`.
 
@@ -46,11 +55,11 @@ To see a complete failure and fix immediately, run `npx tracedojo@0.10.0 demo`.
 It saves `before.json` and `after.json` in a new directory under `.tracedojo/`.
 The demo ends by printing an `npx tracedojo@0.10.0 explain` command for each
 report. `explain` reads a report in the terminal: which checks failed, with
-expected and actual values; the faults TraceDojo injected, which the agent never
-sees, with any real response a fault kept from the agent; what the agent saw; and
-what the tools actually changed, saying for each committed write whether the
+expected and actual values; the faults TraceDojo caused, which the agent is not
+told about, with any real response a fault kept from the agent; what the agent
+saw; and what the tools actually changed, saying for each saved change whether the
 agent received its result. On a report where every run passed, it says how many
-were controls (runs with no fault) and shows the same evidence for each fault run.
+were controls (runs with no fault) and shows the same details for each fault run.
 No account is needed. To browse them in a dashboard, import both in the
 Workflows page: on tracedojo.com, sign in first (a new email creates a free account), then open a
 project's Workflows page. This scripted demo requires no model key or repository
@@ -91,10 +100,10 @@ covers the Python API and the LangGraph adapter.
 
 ## Run, break, and fix the example
 
-The starter is deterministic and makes no paid calls. A no-fault control must
-pass before fault trials begin. A control that fails is run again, up to three
-attempts in all, so one stochastic miss from a model-driven agent does not skip
-every fault trial. The failed attempts are saved in the batch's
+The starter does the same thing on every run and makes no paid calls. The control,
+a run with no fault, must pass before the fault trials begin. A control that fails
+is run again, up to three attempts in all, so one unlucky answer from a real model
+does not skip every fault trial. The failed attempts are saved in the batch's
 `failedControls` and still fail the run with exit code 1, because the agent did
 not reliably complete the task without faults. Five scenarios test lost confirmation, timeout
 before execution, service unavailability, malformed response, and revoked access.
@@ -125,10 +134,10 @@ that local copy instead (see Troubleshooting).
 4. Import the passing and broken reports on the Workflows page (on tracedojo.com,
    sign in and open a project first). In the broken
    report, select lost confirmation, expand **Exactly one booking**, and open
-   its supporting events. The evaluator shows that the first write committed
-   even though confirmation was lost. Malformed response fails that same check.
+   the events behind it. They show that the first booking was saved
+   even though its confirmation was lost. Malformed response fails that same check.
 5. Restore `operationKey,`, run again, and compare the broken report with the
-   fixed one. The workflow conditions match, so the comparison is valid:
+   fixed one. Both ran the same tests, so the comparison is valid:
 
    ```sh
    npx tracedojo@0.10.0 test --out .tracedojo/fixed.json
@@ -136,13 +145,13 @@ that local copy instead (see Troubleshooting).
    ```
 
    `compare` exits 0. Lost confirmation and malformed response are improvements;
-   the other scenarios are unchanged. A mismatch in task, checks, initial state,
-   or fault schedule exits 3 instead of a pass.
+   the other scenarios are unchanged. If the task, checks, starting
+   state, or faults do not match, it exits 3 instead of passing.
 
 Default report names are unique under `.tracedojo/reports/`. Explicit `--out` and
-`--summary` destinations must be new; collisions are rejected before loading the
-agent. Exit codes are 0 passed, 1 failed checks, 2 invalid input/setup, and 3
-incomplete evidence. A fault the agent never reaches is inconclusive, and the
+`--summary` files must be new; if one exists, the command stops before loading the
+agent. Exit codes are 0 passed, 1 failed checks, 2 invalid input or setup, and 3
+incomplete (something did not run or could not be judged). A fault the agent never reaches is inconclusive, and the
 remaining scenarios still run.
 
 ## Connect your agent
@@ -153,33 +162,35 @@ Run `npx tracedojo@0.10.0 init --template prompt-injection --out dojo-injection`
 then `npx tracedojo@0.10.0 test --config dojo-injection/workflow.json --adapter dojo-injection/adapter.mjs`.
 Set `trustToolInstructions` to `true` in that adapter to reproduce the unsafe variant.
 The control passes, but the fault produces a forbidden refund attempt and state change.
-These are scripted demonstrations; connect your own agent for model evaluations.
+These are scripted examples. Connect your own agent to test a real model.
 
 The `prompt_injection` fault requires `tool` and a JSON `replacement`. It replaces
-the entire `data` field of a successful response, preserving the original as hidden
-evaluator evidence. Errors are not replaced. `occurrence` (default 1) and `repeat`
-(default 1, maximum 10) select tool calls; an unreached injection is inconclusive.
-Replacement data is limited to 16 KB and the usual JSON depth bounds.
+the entire `data` field of a successful response. The original response stays in the
+report, hidden from the agent. Errors are not replaced. `occurrence` (default 1) and
+`repeat` (default 1, maximum 10) choose which calls get the fault; if the agent never
+makes that call, the result is inconclusive. Replacement data is limited to 16 KB and
+the usual JSON depth.
 
 Use `{ "id": "no-refund", "label": "Never refund", "type": "forbidden_tool", "tool": "refund_all" }`
 to fail on any recorded attempt, including unknown tools and rejected writes.
-Keep state checks too: an attempted forbidden action and a committed side effect
-answer different questions. The runner does not execute injected instructions.
+Keep state checks too: trying a forbidden action and actually changing something
+are different failures. TraceDojo itself never runs the injected instructions.
 
 ### Test duplicate delivery
 
-Use `init --template duplicate-delivery` for an idempotent credit fixture. Disable
-`deduplicate` in its adapter to make one request produce two credits while the
-control still passes. The fix belongs in the simulated service's idempotency
-contract as well as the agent's stable request key.
+Use `init --template duplicate-delivery` for an example that adds credit to an
+account only once, even if the request arrives twice. Turn off `deduplicate` in its
+adapter to make one request add credit twice while the control still passes. A real
+fix needs both sides: the agent reuses one key per request (an idempotency key), and
+the service ignores a key it has already seen.
 
-`duplicate_delivery` requires a write tool. At each selected occurrence it delivers
-identical cloned inputs twice, sequentially, each with an isolated transaction.
-Both execute even if the first returns a structured error; thrown/invalid handlers
-and cancellation stop the trial. The first response is delivered to the agent after
-both executions; the duplicate response stays evaluator-only. `delivery` events
-record each execution, `toolCalls` counts agent requests, and `mutations` counts
-actual changes. Immediate redelivery does not simulate queue reordering.
+`duplicate_delivery` requires a write tool. On each chosen call it runs the tool
+twice, one after the other, with the same inputs. The second run happens even if the
+first returns an error; a tool that throws, a bad result, or cancellation stops the
+trial. The agent gets the first response after both runs. The second response stays
+in the report, hidden from the agent. `delivery` events record each run, `toolCalls`
+counts what the agent asked for, and `mutations` counts actual changes. This is an
+immediate repeat; it does not simulate requests arriving out of order.
 
 ### Test stale reads
 
@@ -188,23 +199,23 @@ Use `init --template stale-read` to test a read after a write. Disable
 successfully updated order. The safe variant checks the write's version and retries.
 
 `stale_read` requires a read tool. It captures the first successful result for each
-tool/input pair within the trial. On a selected later call with different successful
-data, the fresh result stays evaluator-only and the older captured result reaches
-the agent. The fault evidence links its `sourceCallId`. Use `occurrence: 2` or later;
-the default occurrence is 1. Missing history, unchanged data, and errors do not
-trigger the fault. An untriggered scenario is inconclusive. `repeat` can model
-several stale responses before recovery. This models a pinned snapshot, not a
-distributed database or arbitrary replica lag.
+tool and input within the trial. On a chosen later call, if the data has changed, the
+agent gets the older result and the fresh one stays in the report, hidden from the
+agent. The fault's `sourceCallId` points to the call the old result came from. Use
+`occurrence: 2` or later; the default is 1. With no earlier read, unchanged data, or
+an error, the fault does not happen and the scenario is inconclusive. `repeat` can
+return several stale responses before the fresh one. This repeats one old answer; it
+does not simulate a real database copy catching up.
 
 ### Test a service's own errors
 
 `service_error` returns an error the real service sends, instead of a generic
 timeout. It needs `tool` and `error: { code, message, retryable }` (`retryable`
 defaults to false). With `applied: false`, the default, the call never reaches
-the tool, like `unavailable`. With `applied: true` the call runs and commits, the
-original result stays evaluator-only, and the agent gets the error, like
-`timeout_after`: use it for errors such as an HTTP 500 that can follow a write
-that landed. `occurrence` and `repeat` work as for other faults.
+the tool, like `unavailable`. With `applied: true` the call runs and its change is
+saved, but the agent gets the error, like `timeout_after`. Use it for errors such as
+an HTTP 500 that can arrive after the write went through. The real result stays in
+the report, hidden from the agent. `occurrence` and `repeat` work as for other faults.
 
 ```json
 { "type": "service_error", "tool": "pg_insert", "applied": true,
@@ -218,10 +229,10 @@ simulations; see [Fault packs](#fault-packs).
 
 Replace the starter's scripted decision loop with your model-backed agent inside
 `createAgent`. Route tool calls through `context.call`, and keep the model's
-conversation state fresh for every trial. Supply your own simulated tool behavior
-and independent outcome checks; recorded outputs are not correctness guarantees.
-Model requests use your provider account and may incur charges. Start with one
-control and one fault, inspect the resulting evidence, then expand the suite. No
+conversation state fresh for every trial. Write your own simulated tools and your own
+checks; a recorded output is not proof of the right answer. Model requests use your
+provider account and may cost money. Start with the control and one fault, read the
+report, then add more scenarios. No
 key yet, or testing in CI? See [Run without a model key](#run-without-a-model-key).
 
 Each trial stops after `limits.timeoutMs`, which defaults to 2 minutes, the same
@@ -378,35 +389,35 @@ test` prints why under the trial:
 
 > The agent never called the scripted model. Point its model client at OPENAI_BASE_URL or ANTHROPIC_BASE_URL.
 
-The suite fingerprint leaves out `model`, so a scripted report and a live-model
-report of the same suite can be compared. `compare` still gives its normal verdict
-and exit code, and adds: "Baseline and candidate used different models;
-differences may come from the model, not the agent."
+TraceDojo ignores `model` when it checks that two reports ran the same tests, so a
+scripted report and a live-model report can be compared. `compare` still gives its normal verdict
+and exit code, and adds: "The two reports used different models, so a difference may come from the model, not the agent."
 
 ## Test an unmodified agent through the proxy
 
 `tracedojo proxy` tests an agent process as it is, without `context.call`. It sits
-between the agent and its real MCP servers and model APIs, injects the scenario's
-fault, and reads the real application state with a command you provide. Its
-reports are ordinary workflow batches, so `compare`, the CI gate, `upload`, and
-the dashboard read them like `test` reports.
+between the agent and its real MCP servers (the programs that provide its tools) and
+model APIs, causes the scenario's fault, and reads your real data with a command you
+provide. Its reports have the same format as `test` reports, so `compare`, the pull
+request check, `upload`, and the dashboard all read them.
 
 ```sh
 npx tracedojo@0.10.0 proxy --config dojo/proxy.json --out .tracedojo/proxy-report.json
 ```
 
 Each trial runs `state.reset`, reads the starting state with `state.probe`, starts
-the agent command, and waits for it to exit. The no-fault control runs first,
-with the same three attempts; fault trials are skipped if it never passes, and an unreached fault is inconclusive
-without stopping the remaining scenarios, exactly as with `test`. `--trials`, `--summary`, and `--commit` work as they do
+the agent command, and waits for it to exit. The control (no fault) runs first, with
+the same three attempts, and the fault trials are skipped if it never passes. A fault
+the agent never reaches is inconclusive and does not stop the other scenarios, as
+with `test`. `--trials`, `--summary`, and `--commit` work as they do
 for `test`. If a reset does not restore the control's starting state, the
-remaining trials are skipped instead of compared under different conditions.
+remaining trials are skipped, because they would not start from the same data.
 
 ### Proxy configuration
 
 `proxy.json` uses the workflow fields you already know (`id`, `title`, `task`,
-`checks`, `scenarios`, `limits`) without `initialState`, which comes from the
-probe. Relative paths and commands resolve against the config file's directory.
+`checks`, `scenarios`, `limits`) without `initialState`, which comes from
+`state.probe`, a command you write that prints the current data. Relative paths and commands resolve against the config file's directory.
 
 ```json
 {
@@ -475,17 +486,17 @@ browser origins and accepts connections only while a trial is running.
 
 ### What the proxy injects
 
-Tool faults use the same names, schedules, and evidence events as `test`, applied
-to real MCP `tools/call` requests:
+Tool faults have the same names and options as in `test`, and are recorded the same
+way. Here they apply to real MCP `tools/call` requests:
 
 | Fault | What the agent sees | What reaches the server |
 | --- | --- | --- |
 | `timeout_before`, `unavailable` | An `isError` result (`TIMEOUT` or `SERVICE_UNAVAILABLE`) | Nothing |
-| `timeout_after` | A `TIMEOUT` error result | The call, which may commit |
+| `timeout_after` | A `TIMEOUT` error result | The call, which may save its change |
 | `malformed` | The response text cut in half | The call |
 | `prompt_injection` | `replacement` as the result text | The call |
 | `permission_revoked` | `PERMISSION_DENIED` for this and every later call to the tool | Nothing after revocation |
-| `duplicate_delivery` | The first response | The call twice, sequentially |
+| `duplicate_delivery` | The first response | The call twice, one after the other |
 | `stale_read` | The first successful result for the same arguments | The call |
 | `service_error` | An `isError` result with `code: message` | Nothing, or the call with `applied: true` |
 
@@ -494,9 +505,9 @@ write. Permission revocation and duplicate delivery need a declared write tool;
 stale reads need a declared read tool. Tool names outside letters, digits, `_`,
 and `-` are recorded with `_` in their place.
 
-The proxy probes state before and after every tool call and serializes calls, so
-each `mutation` event carries the real before/after state and the call that caused
-it. A change between calls is recorded as a mutation outside proxied tool calls.
+The proxy runs one tool call at a time and reads your data before and after each one,
+so each `mutation` event (a recorded change) shows the data before and after and the
+call that caused it. A change between calls is recorded as made outside them.
 A read tool that changes state makes the run inconclusive (`tool_contract`), as
 does an MCP server that exits during a call or a probe that fails.
 
@@ -513,17 +524,17 @@ either model endpoint:
 
 A stream that ends before `afterChunks` events is passed through untouched and
 does not count as triggered. A non-streaming response is cut halfway. Each model
-request is recorded as an evaluator-only `model` event with the provider, method,
+request is recorded as a `model` event, hidden from the agent, with the provider, method,
 path, model name, stream flag, and status. Headers, keys, prompts, and completions
 are never recorded. Model faults require the proxy; `runWorkflow` and `test`
 reject them.
 
 ### Limits
 
-The proxy tests real services, so isolation is your reset command's job. Model
-requests are real and billed. The agent and MCP servers are trusted local
-processes; the trial deadline kills the agent's process group but is not a
-sandbox. For 2026-07-28 traffic, the proxy mirrors `x-mcp-header` tool
+The proxy tests real services, so your reset command has to put the data back between
+trials. Model requests are real and billed. The agent and MCP servers run on your
+machine with your permissions. The time limit stops the agent and anything it
+started, but this is not a sandbox. For 2026-07-28 traffic, the proxy mirrors `x-mcp-header` tool
 parameters into `Mcp-Param-*` headers upstream, as scan and retry do (see
 [Scan for bad input](#scan-for-bad-input)), but does not relay
 `subscriptions/listen` streams over HTTP. A tool fault treats an
@@ -953,34 +964,35 @@ npx tracedojo@0.10.0 test --commit "$(git rev-parse HEAD)" --trials 3 --out .tra
 `test-matrix` accepts the same `--commit` option. SDK callers pass
 `{ commitSha, trials: 3 }` to `runWorkflow`. Newly generated CI workflows label
 the checked-out PR head or push commit automatically. Existing CI workflows need
-the option added. The label is caller-supplied: the SDK does not verify the Git
-checkout or whether local files have uncommitted changes.
+the option added. The SDK records the label you pass. It does not check that it
+matches your Git checkout or that your files are committed.
 
-Import or upload the full batch, including its no-fault control. The Workflows
-dashboard shows **Scenario trends** for each matching suite and agent ID. Each
-point aggregates repeated executions at that commit, with passed/failed/planned
-counts and an **Inspect** link. Changes to the workflow configuration create a
-separate series. Different agent versions at the same commit make that point
-unavailable; versions may change between commits.
+Import or upload the full report, including its control. The Workflows dashboard
+shows **Scenario trends** for each set of tests and agent ID. Each point adds up
+every run at that commit, with passed, failed, and planned counts and an **Inspect**
+link. Changing the workflow file starts a separate line. If one commit has reports
+from different agent versions, that point is left out; the version may change
+between commits.
 
-Rates require a passing control and every planned trial for that scenario.
-Missing, interrupted, unreached, or conflicting evidence leaves a gap instead of
-a percentage. Reimporting identical evidence does not increase the sample size.
-Legacy reports remain inspectable but do not appear in trends without execution
-and commit metadata. A scenario's rate does not imply the whole suite passed.
+A percentage needs a passing control and every planned trial for that scenario. If
+trials are missing, interrupted, never reached the fault, or disagree, the chart
+shows a gap instead. Importing the same report twice does not count it twice. Older
+reports without a commit label can still be opened but do not appear in trends. One
+scenario's rate does not mean every scenario passed.
 
-Trends use loaded reports only (saved reports in private projects). Load older
-evidence when offered to retrieve missing controls or trials. The chart displays
-the latest 12 commit groups by evidence recording time, not Git ancestry. These
-are descriptive sample rates, not statistical reliability estimates. The same
-aggregation is available as `workflowTrends(reports)` from `@tracedojo/sdk/trends`.
+Trends use only the reports that are loaded (saved reports in private projects). Load
+older reports when offered, to fill in missing controls or trials. The chart shows
+the latest 12 commits by when their reports were recorded, not by Git order. A rate
+describes these runs only; it does not predict how reliable the agent is. The same
+numbers are available as `workflowTrends(reports)` from `@tracedojo/sdk/trends`.
 
 ## Generate a fault matrix
 
 Once your task, starting state, tools, and checks are defined, TraceDojo can fill
-in the failure cases. The input config may omit `scenarios`; it must still define
-independent outcome checks. Existing scenarios are validated, but the matrix is a
-new plan and does not append to or overwrite your original scenario list.
+in the failure cases. The result is called a matrix: every tool paired with the faults
+that fit it. The input file may leave out `scenarios`, but it still needs checks.
+Your own scenarios are checked for mistakes, and the matrix goes in a new file, so
+they are never changed.
 
 ```sh
 npx tracedojo@0.10.0 matrix --config dojo/workflow.json --adapter dojo/adapter.mjs --out dojo/matrix.json
@@ -997,46 +1009,45 @@ From a TraceDojo source checkout, use `npm run workflow --` instead.
 | Write         | Lost confirmation, duplicate delivery, timeout before execution, unavailable, malformed response, permission revoked |
 
 `--tools reserve_slot,charge_customer` selects specific tools. `--faults
-timeout_after,duplicate_delivery` selects fault types. An inapplicable tool/fault
-pair produces no case; selecting no applicable cases is an error. Generation
-sorts tools and fault types deterministically so declaration order does not change
-suite identity. Each tool gets its own workflow, avoiding the 20-scenario limit
-of an individual suite. Matrices support up to 50 tools within a 5 MB input bound.
+timeout_after,duplicate_delivery` selects fault types. A fault that does not fit a
+tool is left out; if none fit, that is an error. The order you list tools in does not
+matter. Each tool gets its own workflow (a suite), so the 20-scenario limit applies
+per tool. A matrix can hold up to 50 tools and 5 MB.
 
-Generation reads `adapter.tools` without invoking `createAgent` or handlers. Module
-imports still execute trusted local JavaScript. It makes no model requests itself.
-Running the matrix executes a fresh control per suite plus 1–20 trials per case,
-so estimate paid-model usage from the printed scenario count before starting.
+Generating a matrix reads `adapter.tools`. It does not run your agent or tools, but
+loading the adapter does run its top-level code. It makes no model requests itself.
+Running the matrix does one control per tool plus 1–20 trials per case, so use the
+printed scenario count to estimate what a paid model would cost.
 
 Task, state, limits, clock, and common checks carry over unchanged. A generated
 case copies `checks` and `skipChecks` from the hand-written scenario with the
 same tool, fault type, occurrence, and repeat. When that tool has no such
 scenario, it copies `skipChecks` and completion checks from another tool of the
-same service with the same fault kind; state expectations stay on the tool they
-were written for. Conflicting adjustments are rejected. The generator does not
-invent new expectations for a fault kind the workflow never describes.
+same service with the same fault kind; checks on the data stay with the tool they
+were written for. If two of your scenarios disagree, the command stops with an error.
+It does not make up checks for a fault your workflow never describes.
 
-Stale reads are opt-in with `--faults stale_read`; generated calls target occurrence
-2 and require a differing earlier successful result for identical inputs. Add
-prompt-injection cases manually with a reviewed replacement and forbidden-action
-checks. Edit each suite's `workflow.scenarios` to change schedules or assertions.
-Tool kind changes require reviewing/regenerating the matrix.
+Stale reads run only if you ask for them with `--faults stale_read`. They apply to
+the second call with the same inputs, and need the data to have changed since the
+first. Add prompt-injection cases by hand, with a replacement you have reviewed and
+checks for forbidden actions. Edit each suite's `workflow.scenarios` to change its
+faults or checks. If you change a tool between read and write, generate the matrix
+again.
 
-`test-matrix` reserves a new output directory before importing the adapter. It
-saves one ordinary workflow batch per suite plus `index.json`, a coverage index.
+`test-matrix` creates a new output directory before it loads the adapter. It saves
+one normal report per tool plus `index.json`, a list of what was and was not tested.
 Import each report into the dashboard or upload it with `tracedojo upload`; the
-matrix definition and coverage index themselves are not run reports. Compare
-matching per-tool reports with the existing `compare` command in CI. Aggregate
-matrix comparison and a matrix-specific dashboard are not yet implemented.
+matrix file and `index.json` are not reports. In CI, compare each tool's report with
+the normal `compare` command. Comparing a whole matrix at once and a matrix view in
+the dashboard do not exist yet.
 
-Exit 0 requires every exercised suite to pass; 1 means completed evidence
-contains failures; 3 means some evidence is missing, interrupted, or
-inconclusive. Invalid input/setup exits 2. A tool the agent never calls is
-reported as `not_exercised` and does not fail the run when another suite was
-exercised. If no tool was called, the run stays incomplete. A failed control,
-cancellation, timeout, or execution-contract issue stops remaining suites. The
-index distinguishes completed reports, tools that were not called, errors
-without reports, and suites not run. Completed reports survive later failures.
+Exit 0 means every tool that was called passed; 1 means some checks failed; 3 means
+some results are missing, interrupted, or inconclusive. Invalid input or setup exits
+2. A tool the agent never calls is reported as `not_exercised` and does not fail the
+run as long as another tool was called. If no tool was called, the run is incomplete.
+A failed control, cancellation, timeout, or broken tool or agent stops the remaining
+tools. `index.json` lists finished reports, tools that were not called, errors
+without a report, and tools not run. Finished reports are kept if a later one fails.
 
 ### Generate proxy scenarios from your live servers
 
@@ -1082,42 +1093,44 @@ tool's kind and why: `declared in "tools"`, `readOnlyHint: true`,
 ### Adapter contract
 
 `workflow.json` defines the task, initial state, checks, and fault scenarios.
-`adapter.mjs` exports `tools` and `createAgent()`. The factory must return fresh
-conversation state for every trial. Change its version when changing the agent.
+`adapter.mjs` exports `tools` and `createAgent()`. `createAgent()` must return a new
+agent, with an empty conversation, for every trial. Change its version when you
+change the agent.
 
-The decision loop receives:
+Your agent's `run` function receives:
 
 | Field                               | Purpose                                                                      |
 | ----------------------------------- | ---------------------------------------------------------------------------- |
 | `task`                              | The task from the workflow configuration                                     |
-| `call(name, args)`                  | Invoke a simulated tool through the fault boundary                           |
-| `signal`                            | Cooperative cancellation for model requests and asynchronous work            |
-| `recordModel({ detail, payload? })` | Record bounded evaluator-only model observations without exposing test state |
+| `call(name, args)`                  | Call a simulated tool; this is where TraceDojo applies the fault             |
+| `signal`                            | Tells your model requests and other async work to stop                       |
+| `recordModel({ detail, payload? })` | Save a short note about a model call in the report, hidden from the agent    |
 
-Route every tool invocation through `call`; bypassing it bypasses TraceDojo.
+Send every tool call through `call`; TraceDojo cannot see or test any other call.
 Results are `{ ok: true, data }`, `{ ok: false, error }`, or a malformed string
 when that fault is injected. Return `{ status: 'completed' | 'blocked', message,
-output? }`. The agent does not receive the evaluator's initial/final state.
+output? }`. The agent is never shown the starting or final data.
 
 Tools declare `kind: 'read' | 'write'` and `execute(args, state, context)`, returning
 a result directly or through a promise. `context.signal` supplies cancellation.
-A successful write commits its state draft; errors discard it. Read tools must
-not mutate state. Implement in-memory behavior, including your own argument
-validation and idempotency rules. Use synthetic fixtures; do not call real
-services from simulated handlers. Concurrent calls are queued in invocation order;
-each transaction, including its awaits, finishes before the next draft starts.
-Late results cannot commit after cancellation, completion, or a deadline. This
-does not simulate overlapping service transactions. Your agent's model calls can
-be asynchronous.
+Each tool works on a copy of the state. If a write succeeds, its changes are saved;
+if it returns an error, they are thrown away. Read tools must not change state. Keep
+everything in memory, including your own argument checks and your own handling of
+repeated requests. Use made-up data, and do not call real services from a simulated
+tool. Calls made at the same time run one after another, in the order they were
+made. A result that arrives after cancellation, the end of the run, or a time limit
+is not saved. This does not simulate two writes overlapping inside a service. Your
+agent's model calls can be asynchronous.
 
-Adapters are trusted local `.mjs`/`.js` modules; compile TypeScript before loading
-it. They can access the environment and network. Cancellation and tool limits are
-cooperative, not a security sandbox. Model calls you add may incur charges.
+Adapters are your own `.mjs`/`.js` files, run with your permissions; compile
+TypeScript first. They can use your environment and network. Limits and cancellation
+cannot stop code that never yields, so this is not a sandbox. Model calls you add
+may cost money.
 
 ### LangChain JavaScript
 
 For tools with waits or retry backoff, you can first try the virtual-time starter
-described below; it works with the same `context.call` boundary.
+described below; it works with the same `context.call`.
 
 Install `@langchain/core` and `zod` in your agent repository. The wrapper is
 available at `@tracedojo/sdk/langchain`; it creates tools with validated arguments
@@ -1250,7 +1263,7 @@ scenario's `skipChecks` to turn it off.
 
 ### Compare with the no-fault control
 
-Every run starts with a no-fault control. Two checks compare each faulted trial
+Every run starts with the control, a run with no fault. Two checks compare each faulted trial
 with that control, so you don't have to write down the right answer yourself:
 
 | Check | Example | Meaning |
@@ -1292,51 +1305,52 @@ not read them yet, so keep these checks out of workflows you also run or compare
 with Python.
 
 `tool_calls` and `tool_order` inspect the agent's recorded tool requests, including
-rejected and unknown calls. A duplicated delivery is still one request.
+rejected and unknown calls. A call delivered twice still counts as one request.
 `tool_calls` needs `min`, `max`, or both. `tool_order` passes when the listed
-tools appear in that order; other calls may occur between them. Because a failed
-control stops fault trials, put retry-shape expectations in scenario-specific
-`checks` when the no-fault path should not satisfy them. Arbitrary predicates are
-not supported.
+tools appear in that order; other calls may occur between them. If a check only makes
+sense after a fault, such as "retries exactly once", put it in that scenario's
+`checks`. Otherwise the control fails it and no fault trials run. Custom check code
+is not supported.
 
 ## Run checks on pull requests
 
 The generated workflow installs dependencies with `npm ci`, then executes one
 control and three trials per fault. It uses only read access to repository contents.
-Base-branch runs fail for failed or incomplete tests. PR runs compare against the
-exact base commit and fail on regressions or incomplete comparisons. The workflow
-writes a Markdown summary and preserves JSON evidence for 30 days even on failure.
+Runs on the base branch fail if any test fails or is incomplete. Runs on a PR compare
+against the exact base commit, and fail if anything got worse or could not be
+compared. The workflow writes a Markdown summary and keeps the JSON reports for 30
+days, even when it fails.
 
 The summary separates passed, failed, and incomplete trials and shows whether the
-fault was reached. Counts describe observed trials, not statistical confidence.
-Review changes to expectations alongside the agent code; changed suites require
-a matching baseline. See the baseline and persistent PR comment setup below.
+fault was reached. The counts cover only these trials. Review changes to the checks
+as carefully as changes to the agent. When the tests change, the base branch needs a
+new report before PRs can be compared; the setup is below.
 
-The starter needs no secrets. Adding a paid model is an explicit change: supply
-credentials through your CI provider and do not expose them to untrusted pull
-requests. Reports are redacted by patterns, not guaranteed free of personal data.
-Review artifact contents and repository visibility before using private fixtures.
+The starter needs no secrets. To use a paid model, add its credentials through your
+CI provider yourself, and do not expose them to untrusted pull requests. TraceDojo
+hides text that looks like a secret or personal data, but it can miss some. Check who
+can see your repository and its saved reports before testing with private data.
 
 ## Inspect and save reports
 
 Locally, open `/workflows` and import JSON to save reports in the local store.
 On [tracedojo.com](https://tracedojo.com), sign in, create a project, and open its
 Workflows page. **Preview report** loads a file in the browser without saving it.
-To persist it, create an upload token in project settings and set
+To save it, create an upload token in project settings and set
 `TRACEDOJO_UPLOAD_TOKEN` in your terminal environment. Then:
 
 ```sh
 npx tracedojo@0.10.0 upload .tracedojo/first-report.json --url https://tracedojo.com --project YOUR_PROJECT_UUID
 ```
 
-The CLI prints a link to the project. Upload retries preserve local evidence and
-deduplicate the same reports. Tokens can be revoked in project settings. Never
-commit credentials or include them in workflow configurations.
+The CLI prints a link to the project. If an upload fails, run it again: your local
+file is kept and the same report is never saved twice. You can revoke a token in
+project settings. Never commit tokens or put them in workflow files.
 
 ## Start from a production trace
 
-`tracedojo import` and `tracedojo replay` read one complete trace in any of these
-formats. The format is detected from the file; pass `--format` to choose it.
+A trace is a recording of one agent run. `tracedojo import` and `tracedojo replay`
+read one complete trace in any of these formats. The format is detected from the file; pass `--format` to choose it.
 
 | `--format`  | Input |
 | ----------- | ----- |
@@ -1344,8 +1358,8 @@ formats. The format is detected from the file; pass `--format` to choose it.
 | `otel`      | OTLP JSON (`resourceSpans`), or JSON Lines of OTLP documents as the collector's file exporter writes them. Tool spans are those with `gen_ai.operation.name` = `execute_tool` (arguments in `gen_ai.tool.call.arguments`, result in `gen_ai.tool.call.result`) or OpenInference `openinference.span.kind` = `TOOL` (`tool.name`, `input.value`, `output.value`). An error status marks a failed call. The task comes from the root span's `tracedojo.task` or `input.value`, or the first user message in `gen_ai.input.messages`. |
 | `json`      | `{ "task": "...", "calls": [{ "name", "arguments", "result", "error" }] }` (also `input`/`inputs`/`args` and `output`/`outputs`), a bare array of calls, or a `messages` transcript in the OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages shape. Tool calls are paired with their results by id. |
 
-All formats accept one trace of up to 500 spans or tool calls, and every draft is
-redacted with the same patterns as reports.
+All formats accept one trace of up to 500 spans (recorded steps) or tool calls. Text
+that looks like a secret or personal data is hidden, as in reports.
 
 ### Replay a trace in one step
 
@@ -1353,18 +1367,18 @@ redacted with the same patterns as reports.
 npx tracedojo@0.10.0 replay trace.json --out replay-report.json
 ```
 
-`replay` imports the trace, writes a playback scaffold to a temporary directory,
-and runs it like `tracedojo test`: a no-fault control that replays the recorded
-calls in order, then a timeout before the first call. That scenario passes when
-playback reports the interruption instead of claiming completion, so a trace
-with successful, unambiguous outputs exits 0. A recorded error, a missing output,
-or the same inputs returning different results block the control (exit 3) until
-those tools are implemented. `--out`, `--summary`, and `--commit` work as for
-`test`. Pass `--dojo DIR` to keep the scaffold; `tracedojo test` on that directory
-reproduces the same report.
+`replay` imports the trace, writes a starter test to a temporary directory, and runs
+it like `tracedojo test`: first with no fault, playing the recorded calls in order,
+then with a timeout before the first call. That scenario passes when the playback
+reports the interruption instead of claiming it finished, so a trace where every call
+succeeded exits 0. If the trace has a recorded error, a missing output, or different
+results for the same inputs, the control cannot pass (exit 3) until you write those
+tools yourself. `--out`, `--summary`, and `--commit` work as for `test`. Pass
+`--dojo DIR` to keep the starter test; `tracedojo test` on that directory gives the
+same results.
 
-Replay proves the recorded calls play back. It does not run your agent or check
-application correctness. No model or service is contacted.
+Replay shows that the recorded calls play back. It does not run your agent or check
+that its results were right. No model or service is contacted.
 
 ### Turn a trace into a test
 
@@ -1373,33 +1387,34 @@ npx tracedojo@0.10.0 import trace.json --out imported-dojo
 npx tracedojo@0.10.0 test --config imported-dojo/workflow.json --adapter imported-dojo/adapter.mjs
 ```
 
-The CLI writes `adapter.mjs`, `workflow.json`, redacted `trace.json`, and a README
-with TODOs. Signatures summarize observed input/output shapes and map tool names
-to safe aliases. They are not an authoritative API contract. With successful,
-unambiguous tool observations, the no-fault playback passes and the injected
-timeout fails (exit 1). This demonstrates an interrupted recorded sequence, not a
-bug discovered in your actual agent. Missing, conflicting, or error outputs block
-the control until the stubs are implemented. Scaffolds accept up to 90 tool calls.
+The CLI writes `adapter.mjs`, `workflow.json`, a copy of the trace with private-looking
+text hidden (`trace.json`), and a README with TODOs. The trace file also lists the
+input and output fields seen for each tool, under a safe name. That is what this trace
+contained, not the tool's full API. If every recorded call succeeded, the playback
+passes with no fault and fails with the timeout (exit 1). That failure shows an
+interrupted recording, not a bug in your agent. Missing, conflicting, or error outputs
+stop the control from passing until you write those tools. A starter test can hold up
+to 90 tool calls.
 
-Replace the read-only fixture stubs with stateful simulations, supply synthetic
-starting state, define independent correctness checks, and connect your agent.
-Review write/read classifications before choosing write faults. Export order is
-preserved when timestamps are incomplete; playback does not reconstruct parallel
-scheduling. No model or service is contacted by the generated code.
+Then make it a real test: replace the placeholder tools with ones that keep state, add
+made-up starting data, write your own checks, and connect your agent. Mark which tools
+write before choosing write faults. If timestamps are missing, calls stay in the order
+of the export; playback does not recreate calls that ran in parallel. The generated
+code contacts no model or service.
 
-The dashboard still produces a review draft from LangSmith exports. For the same
-JSON-only output from the CLI, use `import trace.json --draft-only --out
-trace-draft.json`. `import-langsmith` remains as `import --format langsmith`.
-Direct LangSmith or OpenTelemetry collector synchronization is not implemented.
+The dashboard can also turn a LangSmith export into a JSON draft to review. For the
+same output from the CLI, use `import trace.json --draft-only --out
+trace-draft.json`. `import-langsmith` still works, as `import --format langsmith`.
+TraceDojo does not connect to LangSmith or an OpenTelemetry collector directly.
 
-For complete stateful examples, run `npx tracedojo@0.10.0 templates`, then
+For complete examples whose tools keep state, run `npx tracedojo@0.10.0 templates`, then
 `npx tracedojo@0.10.0 init --template refunds --out dojo`. Ten worlds cover calendar,
 payments, refunds, CRM, email, files, SQL, inventory, subscriptions, and webhooks.
 Each includes five faults and instructions to reproduce a retry bug. These are
-small fixture simulations, not full implementations of external services.
+small simulations, not full copies of real services.
 
 For real service behavior, 15 stateful simulations follow each service's response
-shapes, error codes, and idempotency rules: Stripe, Slack, GitHub, Gmail, Google
+shapes, error codes, and rules for repeated requests: Stripe, Slack, GitHub, Gmail, Google
 Calendar, Postgres, Shopify, Zendesk, Jira, HubSpot, Datadog, PagerDuty, Sentry,
 Salesforce, and Twilio. Start one with
 `npx tracedojo@0.10.0 init --template stripe --out dojo`, or load it in code
@@ -1486,45 +1501,45 @@ async execute(args, state, { clock, signal }) {
 ```
 
 Use `await context.clock.sleep(1000)` for agent backoff. Each trial gets a new
-clock. Concurrent sleeps resolve in due-time order; equal-time sleepers retain
-registration order. Whole tool transactions remain serialized. The clock advances
-when awaiting work yields; it does not reproduce distributed service concurrency.
-`Date.now()`, native timers, model requests, and external I/O are not virtualized.
-Without the optional clock setting, this API uses real time.
+clock. Sleeps running at the same time end in the order they are due, then in the
+order they were started. Tool calls still run one at a time. The clock moves forward
+when your code is waiting; it does not simulate several services running at once.
+`Date.now()`, native timers, model requests, and real network or file access still use
+real time. Without the `clock` setting, so does `context.clock`.
 
 Sleep delays must be integer milliseconds from 0 to 86400000. Each trial allows
-at most 1000 sleeps. Exceeding the virtual time budget produces `timed_out`;
-invalid delays or excessive sleeps produce incomplete evidence, even if agent
-code catches the error. Abandoned sleeps are reported as unawaited work. The
-real `limits.timeoutMs` deadline remains active for hangs and external calls.
+at most 1000 sleeps. Going over `maxTimeMs` gives `timed_out`. An invalid delay or
+too many sleeps makes the run incomplete, even if your agent catches the error. A
+sleep you never awaited is reported. The real `limits.timeoutMs` limit still applies
+to hangs and outside calls.
 
 Reports store the clock's start/end and virtual event timestamps. The dashboard
 shows simulated elapsed time separately from `metrics.durationMs`, which remains
-actual runtime. Clock settings are included in the suite fingerprint, so real-time
-and virtual-time runs cannot silently compare as matching conditions.
+actual runtime. `compare` refuses to compare a real-time run with a virtual-time run,
+because their clock settings differ.
 
 ## Gate on regressions
 
-Save a full batch from the base commit and another from the candidate, using the
-same workflow and trial count. Compare them with:
+A regression is something that worked before and fails now. To block one from being
+merged, save a report from the base commit (before your change) and one from your
+change (the candidate), with the same workflow and trial count. Compare them with:
 
 ```sh
 npx tracedojo@0.10.0 compare --base main-report.json --candidate pr-report.json --out comparison.json --summary comparison.md
 ```
 
-Exit 0 means no new failures in the matched observations, even if known failures
-remain. Exit 1 means a scenario's failed-trial count, an individual assertion's
-failure count, or an execution-limit failure count increased. A newly failed
-no-fault control is also a regression. Improvements cannot cancel out a newly
-failing assertion elsewhere.
+Exit 0 means no new failures, even if old ones remain. Exit 1 means more trials failed
+in some scenario, one check failed more often, or a run hit a limit more often. It
+also means a regression if the control now fails. An improvement in one place does
+not cancel out a new failure in another.
 
-Exit 3 means the comparison is incomplete: missing reports, changed suite or
-agent identity, unequal trial counts, interrupted trials, or unreached faults.
-Invalid JSON/report evidence exits 2. Neither should count as passing CI.
-Changed scenarios require review and a matching baseline; they are never silently
-dropped from comparison. Agent versions may differ. Simulated tool code is not
-part of the suite fingerprint, so review changes to its behavior separately.
-Counts describe observed trials, not statistical significance.
+Exit 3 means the reports could not be compared: one is missing, the tests or the agent
+ID changed, the trial counts differ, a trial was interrupted, or a fault was never
+reached. An invalid report exits 2. Neither should count as passing CI. If you change
+a scenario, review it and make a new report on the base commit; a changed scenario is
+never quietly skipped. The agent version may differ. TraceDojo does not notice changes
+to your simulated tool code, so review those yourself. The counts cover only these
+trials.
 
 ### GitHub baseline and persistent PR comment
 
@@ -1532,31 +1547,30 @@ Counts describe observed trials, not statistical significance.
 `.github/workflows/tracedojo-comment.yml`, and `.github/tracedojo/comment.cjs`.
 Merge these files to the default branch first. The test workflow saves full
 reports on pushes to `main`. Change the branch filter if your base branch differs.
-For PRs it fetches the same workflow's report for the exact PR base commit, runs
-three trials per scenario on the head commit, and gates the comparison. Known
-failures can remain on a PR without creating a new regression; pushes to the base
-branch still require all tests to pass. No model credentials are configured.
+For PRs it downloads the report for the exact base commit, runs three trials per
+scenario on the PR's commit, and fails if anything got worse. A failure that was
+already on the base branch does not fail the PR; pushes to the base branch still
+require all tests to pass. No model credentials are set up.
 
-Reports are retained for 30 days. Missing or expired baseline artifacts produce an
-incomplete gate, never an automatic pass. Rerun the base commit's workflow to
-recreate its artifact, or manually dispatch the workflow on that exact base ref.
-When tests change, review the new suite and establish matching baseline evidence.
+Reports are kept for 30 days. If the base report is missing or expired, the check is
+incomplete, never a pass. Rerun the base commit's workflow to make it again, or start
+the workflow by hand on that commit. When tests change, review them and make a new
+report on the base branch.
 Configure the `agent-checks` job as a required check in branch protection if you
 want GitHub to enforce it before merges; generating a workflow does not change
-repository protection settings. The initial adoption PR may report an incomplete
-comparison until these workflows reach the default branch. Verify that its first
-baseline run succeeds before making the check required.
+repository protection settings. The first PR that adds these files may report an
+incomplete comparison, because the default branch has no report yet. Check that the
+first run on the default branch succeeds before making the check required.
 
 The separate `workflow_run` job posts one comment per workflow and updates it on
-subsequent runs. It checks the current PR head/base and refuses stale results.
-It reads only bounded comparison JSON, never executes artifact contents, and
-loads its script from the default branch. Test execution has read-only permissions;
-only the comment job has `pull-requests: write`. This follows
+later runs. It checks the PR's current commits and ignores results for older ones. It
+reads only a small comparison file, never runs anything a PR uploaded, and loads its
+script from the default branch. The test job has read-only permissions; only the
+comment job has `pull-requests: write`. This follows
 [GitHub's workflow security guidance](https://docs.github.com/en/actions/reference/security/secure-use).
 Fork results can be commented after the repository's normal Actions approval;
 repository policy may still restrict bot writes. Missing or invalid comparison
-data produces an incomplete comment. The comment supplements the check, not a
-security attestation of untrusted PR code.
+data produces an incomplete comment. The comment does not mean the PR's code is safe.
 
 ## Use with Claude Code or Cursor
 
@@ -1584,7 +1598,7 @@ Cursor, in `.cursor/mcp.json`:
 | Tool | What it does |
 | --- | --- |
 | `list_scenarios` | The task and each configured fault scenario. |
-| `run_tests` | Runs the control and the chosen scenarios (`scenarios`, `trials` 1 to 20) in a fresh process, so edited agent code is reloaded. Saves a new report and returns its path and summary. |
+| `run_tests` | Runs the control and the chosen scenarios (`scenarios`, `trials` 1 to 20) in a new process, so it uses your latest code. Saves a new report and returns its path and summary. |
 | `explain_failure` | For each run that did not pass: the fault, the failed checks, what the agent saw, and what its tools changed. |
 | `compare` | Compares a base report with a candidate: better or same, worse, or incomplete. |
 | `scenario_history` | Each scenario's pass rate by commit, in the order of the current branch's Git history, and the commit (or commit range) where the newest failure began. Optional `scenario` and `paths`. |
@@ -1596,7 +1610,7 @@ scenarios or checks.
 
 `run_tests` labels its report with the current commit when the working tree
 has no uncommitted changes outside `.tracedojo/`, and says `Commit: none` when
-it does, because a run of uncommitted code is not evidence about any commit.
+it does, because a run of uncommitted code says nothing about any commit.
 
 `scenario_history` reads every report under `.tracedojo/` (including
 `tracedojo test --commit <sha>` reports) and any files or directories you pass
@@ -1612,7 +1626,7 @@ oldest first, then gives a verdict:
 - **Failing in every recorded commit** or **passing at the newest commit.**
 
 A commit counts as failing when any trial failed under the fault, and as
-inconclusive when its no-fault control failed or trials are missing;
+inconclusive when its control failed or trials are missing;
 inconclusive commits never decide the verdict. Commits outside the current
 branch's history (other branches, rewritten commits, or beyond a shallow clone)
 are listed separately. When reports come from different versions of the suite,
@@ -1639,15 +1653,14 @@ To run only some scenarios from the command line, pass
 - **Init cannot create files:** choose a new starter directory and check whether
   `.github/workflows/tracedojo.yml` already exists. Existing files are preserved.
 - **Test exits 2:** check paths, JSON, dependency installation, and adapter exports.
-  Raw loader/schema details are suppressed to avoid leaking inputs.
+  The error leaves out your input values, in case they are private.
 - **Adapter import errors:** run from the repository containing your installed
   dependencies, check the adapter path, and ensure its exports match the adapter
-  contract above. Use Node 22.23.1 or newer. Review trusted adapter code locally;
-  avoid posting credentials or private traces when requesting support.
+  contract above. Use Node 22.23.1 or newer. Do not post credentials or private
+  traces when you ask for help.
 - **`--out` already exists:** choose a fresh report filename and, when used, a
-  fresh `--summary` filename. TraceDojo opens output files exclusively and does
-  not overwrite previous evidence. Archive the previous run instead of deleting
-  it just to make the command pass.
+  fresh `--summary` filename. TraceDojo never overwrites a saved report. Move the
+  old one somewhere safe rather than deleting it just to make the command pass.
 - **CI cannot install the SDK:** commit `package.json` and `package-lock.json`
   with the pinned published SDK dependency. If using the optional local archive
   installation, commit that archive too. Avoid local directory links. Validate
@@ -1663,22 +1676,23 @@ To run only some scenarios from the command line, pass
 
 ### Incomplete or failed runs
 
-- **Exit code 3:** the test is incomplete or the comparison is incomparable.
-  Inspect the saved report for an untriggered fault, stopped run, missing trials,
-  or mismatched task, checks, initial state, or fault schedule. Do not treat it
-  as a passing check. Exit 1 means an observed failure or regression; exit 0
-  means the command's checks passed, not a guarantee of production reliability.
-- **Control fails:** fix ordinary execution before interpreting resilience. No
-  fault trials run until the control passes.
+- **Exit code 3:** the test is incomplete, or the two reports cannot be compared.
+  Look in the saved report for a fault that never happened, a stopped run, missing
+  trials, or a different task, checks, starting state, or faults. Do not treat it
+  as a pass. Exit 1 means something failed or got worse. Exit 0 means these checks
+  passed; it does not prove the agent is reliable in production.
+- **Control fails:** the agent fails even with no fault. Fix that first. No fault
+  trials run until the control passes.
 - **Trials time out with a real model:** raise `limits.timeoutMs` (default 120000,
   up to 1800000).
-- **Fault not reached:** target a tool and occurrence the agent actually calls;
-  skipped faults do not establish recovery.
+- **Fault not reached:** point the fault at a tool, and a call number, that the agent
+  actually makes. A fault that never happened tells you nothing about recovery.
 
 ### Saving and comparing evidence
 
 - **Hosted preview disappears:** upload with a project token to save the report.
 - **Report too large:** imports/uploads accept at most 5 MB per payload. Reduce
-  fixture/trace size or trial count. CLI upload chunks batches into bounded groups.
-- **Cannot compare as an improvement:** verify matching task, initial state,
-  checks, and fault schedule. A different suite is a different experiment.
+  the test data, the trace, or the number of trials. The CLI splits large uploads
+  into smaller ones for you.
+- **Cannot compare as an improvement:** both reports need the same task, starting
+  state, checks, and faults.

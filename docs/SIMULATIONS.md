@@ -1,8 +1,8 @@
 # Tool simulations
 
-Fifteen stateful, in-memory simulations of real services ship with `@tracedojo/sdk`. Each one keeps
-state between calls, returns the service's response shapes and error codes, honors the service's
-idempotency rules, and works with every TraceDojo tool fault. None of them call a network or a model.
+Fifteen simulations of real services ship with `@tracedojo/sdk`. Each one keeps its data in memory
+between calls, returns the service's response shapes and error codes, treats repeated requests the way
+the service does (its idempotency rules), and works with every TraceDojo tool fault. None of them call a network or a model.
 
 ```sh
 npx tracedojo templates                         # list them
@@ -46,8 +46,8 @@ const defs = stripe.toolDefinitions();      // [{ name, description, parameters 
 
 Every simulation has the same eight scenarios: lost confirmation, request timeout, temporary
 unavailability, truncated response, revoked permission, duplicate delivery, stale read and prompt
-injection. The fixed reference agent passes all eight. The broken one passes the no-fault baseline
-and fails at least the lost-confirmation scenario.
+injection. The fixed example agent passes all eight. The broken one passes with no fault and fails at
+least the lost-confirmation scenario.
 
 ## Fidelity
 
@@ -80,7 +80,7 @@ successful response, as in the real API, so they appear in the tool's `data`, no
 
 ### Deviations
 
-These are deliberate simplifications. Each is also stated in the tool's description.
+Where a simulation differs from the real service on purpose, to stay simple. Each is also stated in the tool's description.
 
 - **Codes when the API has none.** GitHub and Jira errors have no machine-readable code, so the
   simulations use a short name such as `not_found` or `bad_request` and keep the HTTP status.
@@ -108,15 +108,15 @@ These are deliberate simplifications. Each is also stated in the tool's descript
   `MessagingServiceSid`, `MediaUrl` or scheduling), and list results carry no paging URIs. The opt-out list
   stands in for recipients who replied STOP.
 - **Paging** is not simulated. List and search tools return the first page with no cursor.
-- **Time** is deterministic: each spec has an `epoch`, and the clock moves one second per generated id.
+- **Time** is the same on every run: each spec has an `epoch`, and the clock moves one second per generated id.
 
 ## Fault packs
 
 `stripe`, `google-calendar`, `twilio` and `postgres` also have fault packs in
 `packages/sdk/simulations/faults/<id>.json` (`fault-pack/1`): the errors each service really returns,
 as `service_error` scenarios. `init --template <id> --fault-pack` or `sim.workflow({ faultPack: true })`
-appends them after the eight standard scenarios. The fixed reference agent passes every pack scenario. The
-broken one fails exactly the errors that arrive after a committed write. Each entry links its source and sets
+adds them after the eight standard scenarios. The fixed example agent passes every pack scenario. The
+broken one fails exactly the errors that arrive after the write was saved. Each entry links its source and sets
 `verified: false` when the exact code or message could not be confirmed there; those are:
 
 | Pack | Unverified code or message |
@@ -127,7 +127,7 @@ broken one fails exactly the errors that arrive after a committed write. Each en
 | `postgres` | `08006` after commit: libpq's message; node-postgres reports a dropped connection without a SQLSTATE |
 
 Duplicate webhooks (Stripe events, Twilio status callbacks) are not in the packs yet: the simulations are
-tool-driven and have no inbound event delivery.
+driven by tool calls and cannot send events to you.
 
 ## Writing your own
 
