@@ -115,7 +115,7 @@ module.exports = async function comment({
       (result.source.headSha !== pr.head.sha ||
         result.source.baseSha !== pr.base.sha)
     ) {
-      core.info('The PR moved since this comparison. Skipping stale evidence.');
+      core.info('The PR moved since this comparison. Skipping the old results.');
       continue;
     }
     const usable =
@@ -128,8 +128,8 @@ module.exports = async function comment({
       !usable || result.status === 'incomparable'
         ? 'Comparison incomplete'
         : regressions
-          ? `${regressions} scenario(s) regressed vs base`
-          : 'No new regressions vs base';
+          ? `${regressions} scenario(s) got worse than base`
+          : 'Nothing got worse than base';
     const lines = [
       marker,
       `<!-- tracedojo-run:${run.id}:${run.run_attempt} -->`,
@@ -149,15 +149,15 @@ module.exports = async function comment({
         );
       lines.push(
         '',
-        'Known failures may remain. Counts describe observed trials, not a reliability guarantee.',
+        'Failures that were already on the base branch may remain. These counts cover only these trials; they do not prove the agent is reliable.',
       );
     } else
       lines.push(
-        'No passing regression verdict is available. Check for missing baseline evidence, changed conditions, interrupted trials, or a CI error.',
+        'TraceDojo could not tell whether this PR made things worse. Check for a missing report on the base commit, changed tests, interrupted trials, or a CI error.',
       );
     lines.push(
       '',
-      `[View checks and evidence](https://github.com/${repo.owner}/${repo.repo}/actions/runs/${run.id})`,
+      `[View checks and reports](https://github.com/${repo.owner}/${repo.repo}/actions/runs/${run.id})`,
     );
     const comments = await github.paginate(github.rest.issues.listComments, {
       ...repo,

@@ -428,7 +428,7 @@ export class ProxyTrial {
         detail:
           issue === 'model_unused'
             ? MODEL_UNUSED
-            : `Run stopped: ${issue}. Partial evidence preserved.`,
+            : `Run stopped: ${issue}. What was recorded so far is kept.`,
       });
     const scenario = this.options.scenario;
     const definitions = trialChecks(config.checks, scenario, [

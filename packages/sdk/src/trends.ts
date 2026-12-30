@@ -170,11 +170,11 @@ export function workflowTrends(input: unknown[]): {
           point.passRate = null;
           point.reason =
             invalid || entry.versions.size > 1
-              ? 'Conflicting evidence or test conditions.'
+              ? 'The reports disagree, or used different test settings.'
               : control.length !== 1
-                ? 'No matching control is loaded.'
+                ? 'The run with no fault (the control) is not loaded.'
                 : control[0]!.status !== 'passed'
-                  ? 'The no-fault control did not pass.'
+                  ? 'The run with no fault (the control) did not pass.'
                   : 'Missing or interrupted trials.';
         }
         commits.set(execution.commitSha!, entry);

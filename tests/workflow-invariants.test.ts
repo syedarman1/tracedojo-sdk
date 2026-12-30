@@ -250,7 +250,7 @@ test('tampered control evidence is rejected', async () => {
       : a,
   );
   workflowReportSchema.parse(forged.runs[0]);
-  assert.throws(() => workflowBatchSchema.parse(forged), /inconsistent/);
+  assert.throws(() => workflowBatchSchema.parse(forged), /do not belong together/);
 });
 
 test('the proxy evaluates invariants against its own control', async () => {

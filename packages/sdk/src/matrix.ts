@@ -135,12 +135,12 @@ export function generateFaultMatrix(
         (tool) => !tools.some((entry) => entry.name === tool),
       ))
   )
-    throw new Error('Select unique, registered tool names.');
+    throw new Error('List each tool once, using a name from your tools.');
   if (
     selected.faults &&
     new Set(selected.faults).size !== selected.faults.length
   )
-    throw new Error('Select unique fault types.');
+    throw new Error('List each fault type once.');
   // A task/state/check definition may omit scenarios entirely. Existing scenarios
   // are still validated. An exact fault match keeps that scenario's check
   // adjustments. The same fault kind on another tool of the same service lends
@@ -192,7 +192,7 @@ export function generateFaultMatrix(
       });
       if (new Set(applied.map((item) => stableJson(item))).size > 1)
         throw new Error(
-          'Matching scenarios have conflicting checks. Keep one set of expectations before generating a matrix.',
+          'Two scenarios for the same fault have different checks. Make them match before generating a matrix.',
         );
       scenarios.push({
         id: `matrix-${type}`,
@@ -214,6 +214,6 @@ export function generateFaultMatrix(
     });
   }
   if (!suites.length)
-    throw new Error('No selected fault applies to the selected tools.');
+    throw new Error('None of the chosen faults can apply to the chosen tools.');
   return parseWorkflowMatrix({ schemaVersion: 'workflow-matrix/1', suites });
 }

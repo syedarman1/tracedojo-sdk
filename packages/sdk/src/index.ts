@@ -475,7 +475,7 @@ async function trial(
         ? 'limit'
         : 'error',
       visibility: 'evaluator',
-      detail: `Run stopped: ${issue}. Partial evidence preserved.`,
+      detail: `Run stopped: ${issue}. What was recorded so far is kept.`,
     });
   } finally {
     closed = true;
@@ -597,7 +597,7 @@ export async function runWorkflow(
     Object.keys(adapter.tools).length < 1 ||
     Object.keys(adapter.tools).length > 50
   )
-    throw new Error('Provide tools and a synchronous createAgent factory.');
+    throw new Error('The adapter must export tools and a createAgent function that is not async.');
   for (const [name, tool] of Object.entries(adapter.tools))
     if (
       !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/.test(name) ||
@@ -606,7 +606,7 @@ export async function runWorkflow(
       typeof tool.execute !== 'function'
     )
       throw new Error(
-        'Every tool needs a valid name, read/write kind, and execute function.',
+        'Every tool needs a valid name, a kind of read or write, and an execute function.',
       );
   for (const scenario of workflow.scenarios) {
     const f = scenario.fault;
@@ -622,7 +622,7 @@ export async function runWorkflow(
         (f.type === 'stale_read' && adapter.tools[f.tool]?.kind !== 'read'))
     )
       throw new Error(
-        'Every fault must target a registered tool; permission revocation and duplicate delivery require a write tool; stale reads require a read tool.',
+        'Every fault must name one of the adapter\'s tools. permission_revoked and duplicate_delivery need a write tool; stale_read needs a read tool.',
       );
   }
   const fingerprint = createHash('sha256')
@@ -648,7 +648,7 @@ export async function runWorkflow(
       return agent;
     } catch {
       throw new Error(
-        'createAgent must return a fresh agent with stable id/version and a run function.',
+        'createAgent must return a new agent each time, with a run function and the same id and version.',
       );
     }
   };
@@ -675,8 +675,8 @@ export async function runWorkflow(
   };
   if (baseline.status !== 'passed')
     batch.skippedReason = control.failedControls
-      ? `The no-fault control did not pass in ${control.failedControls.length + 1} attempts. Fault trials were skipped.`
-      : 'The no-fault control did not pass. Fault trials were skipped.';
+      ? `The agent failed ${control.failedControls.length + 1} times with no fault, so the fault trials were skipped.`
+      : 'The run with no fault (the control) did not pass, so the fault trials were skipped.';
   else
     outer: for (const scenario of workflow.scenarios)
       for (let i = 0; i < trials; i++) {
@@ -689,7 +689,7 @@ export async function runWorkflow(
           agent = instantiate();
         } catch {
           batch.skippedReason =
-            'Agent initialization changed or failed. Completed evidence was preserved.';
+            'Creating the agent failed or gave a different agent. Finished trials were saved.';
           break outer;
         }
         const report = await trial(
@@ -711,7 +711,7 @@ export async function runWorkflow(
           !unreachedFault(report)
         ) {
           batch.skippedReason =
-            'Stopped after an interrupted or inconclusive trial. Completed evidence was preserved.';
+            'Stopped because a trial was interrupted or could not be judged. Finished trials were saved.';
           break outer;
         }
       }

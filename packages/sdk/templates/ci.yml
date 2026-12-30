@@ -29,7 +29,7 @@ jobs:
         with:
           node-version: '22.23.1'
           cache: npm
-      - name: Find evidence for the exact base commit
+      - name: Find the saved report for the base commit
         id: baseline
         if: github.event_name == 'pull_request'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -44,8 +44,8 @@ jobs:
             const runs = data.workflow_runs.filter(run => ['push', 'workflow_dispatch'].includes(run.event) && run.head_repository?.full_name === `${context.repo.owner}/${context.repo.repo}`);
             runs.sort((a, b) => b.id - a.id);
             if (runs[0]) core.setOutput('run-id', runs[0].id);
-            else core.notice('No saved report for the exact base commit. Comparison will be incomplete.');
-      - name: Download baseline evidence
+            else core.notice('There is no saved report for the base commit, so the comparison will be incomplete.');
+      - name: Download the base report
         if: steps.baseline.outputs.run-id != ''
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -55,7 +55,7 @@ jobs:
           run-id: ${{ steps.baseline.outputs.run-id }}
           github-token: ${{ github.token }}
       - run: npm ci
-      - name: Record candidate behavior
+      - name: Test this commit
         id: candidate
         continue-on-error: true
         run: |
@@ -64,13 +64,13 @@ jobs:
           result=$?
           echo "exit-code=$result" >> "$GITHUB_OUTPUT"
           exit "$result"
-      - name: Gate new regressions
+      - name: Fail if anything got worse
         if: github.event_name == 'pull_request' && !cancelled()
         env:
           DOJO_TEST_EXIT: ${{ steps.candidate.outputs.exit-code }}
         run: |
           if [ "$DOJO_TEST_EXIT" != "0" ] && [ "$DOJO_TEST_EXIT" != "1" ]; then
-            echo "Candidate execution did not produce comparable evidence." >&2
+            echo "This commit did not produce a report that can be compared." >&2
             exit 3
           fi
           npx --no-install tracedojo compare --base .tracedojo/base/report.json --candidate .tracedojo/report.json --base-sha "$DOJO_BASE_SHA" --head-sha "$DOJO_HEAD_SHA" --out .tracedojo/comparison.json --summary .tracedojo/summary.md
@@ -85,7 +85,7 @@ jobs:
           elif [ -f .tracedojo/trials.md ]; then
             cat .tracedojo/trials.md >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Preserve evidence
+      - name: Save reports
         if: always() && contains(fromJSON('["0", "1", "3"]'), steps.candidate.outputs.exit-code)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

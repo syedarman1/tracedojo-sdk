@@ -18,7 +18,7 @@ CI runs it as the `journey` job on every push and pull request.
 
 What it does, in `scripts/journey.mjs`:
 
-1. **Installs the real artifacts.** It runs `npm pack` for `@tracedojo/sdk` and
+1. **Installs the real packages.** It runs `npm pack` for `@tracedojo/sdk` and
    `tracedojo`, and `uv build` for the Python wheel, then installs them into new
    empty folders the way a user would. It never runs the workspace source.
 2. **Checks the docs against the CLIs.** It reads the fenced shell blocks and
@@ -47,8 +47,7 @@ the same pull request, or the journey fails.
 pending decisions that are being handled elsewhere, each tied to its finding. Their
 checks are reported as `xfail` and do not fail the run. An entry that no check hits
 in a run is stale: the journey fails and tells you to remove it. So each known
-failure goes strict the moment its fix lands, and a later regression fails the
-gate. `JOURNEY_STRICT=1 npm run journey` fails on known failures too. Use it to
+failure counts as a real failure again as soon as its fix lands. `JOURNEY_STRICT=1 npm run journey` fails on known failures too. Use it to
 check a release candidate.
 
 `JOURNEY_KEEP=1` keeps the temporary folders so you can inspect the installed
@@ -57,4 +56,4 @@ packages and reports.
 ## Python SDK
 
 See [`packages/python/CONTRIBUTING.md`](packages/python/CONTRIBUTING.md) for how
-Python and JavaScript parity is tested.
+we test that Python and JavaScript give the same results.

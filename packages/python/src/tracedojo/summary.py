@@ -32,7 +32,7 @@ def workflow_summary(batch: dict[str, Any]) -> str:
         f"{_escape(base['workflow']['title'])} · {_escape(base['agent']['id'])} ({_escape(base['agent']['version'])})",
         "",
         *([_escape(SCRIPTED_MODEL_LABEL), ""] if used_scripted_model(batch) else []),
-        f"No-fault control: **{base['status']}**{_attempts(batch)}. "
+        f"No fault (the control run): **{base['status']}**{_attempts(batch)}. "
         f"Fault trials recorded: **{len(batch['runs'])}/{batch['planned']}**.",
         "",
         "| Scenario | Passed | Failed | Incomplete | Fault reached |",
@@ -57,9 +57,9 @@ def workflow_summary(batch: dict[str, Any]) -> str:
     for run in problems[:10]:
         lines.append(f"- {_escape(run['scenario']['title'])}: **{run['status']}** ({run['id']}).")
         if run.get("issue"):
-            lines.append(f"  - Execution issue: {run['issue']}.")
+            lines.append(f"  - Why it stopped: {run['issue']}.")
         if run["scenario"]["fault"]["type"] != "none" and not run["fault"]["triggered"]:
-            lines.append("  - The configured fault was not reached; recovery is untested.")
+            lines.append("  - The agent never reached this fault, so its recovery was not tested.")
         for check in run["assertions"]:
             if not check["passed"]:
                 lines.append(f"  - {_escape(check['label'])}: {_escape(check['detail'])}")
@@ -67,7 +67,7 @@ def workflow_summary(batch: dict[str, Any]) -> str:
         lines.append(f"- {len(problems) - 10} more results need review in the JSON report.")
     lines += [
         "",
-        "Open the JSON report in TraceDojo to inspect tool calls, committed changes, and assertion evidence.",
+        "Open the JSON report in TraceDojo to see the tool calls, what changed, and why each check passed or failed.",
         "Counts describe these trials only; they are not a guarantee of production reliability.",
         "",
     ]

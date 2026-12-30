@@ -52,7 +52,7 @@ test('actual CI shell captures exits and refuses stale evidence after an invalid
           '-eo',
           'pipefail',
           '-c',
-          block('Record candidate behavior', 'run'),
+          block('Test this commit', 'run'),
         ],
         { cwd: dir, env, encoding: 'utf8' },
       );
@@ -70,7 +70,7 @@ test('actual CI shell captures exits and refuses stale evidence after an invalid
           '-eo',
           'pipefail',
           '-c',
-          block('Gate new regressions', 'run'),
+          block('Fail if anything got worse', 'run'),
         ],
         { cwd: dir, env, encoding: 'utf8' },
       );
@@ -88,7 +88,7 @@ test('actual baseline lookup selects the latest trusted base-commit run, never P
     'github',
     'context',
     'core',
-    `return (async () => { ${block('Find evidence for the exact base commit', 'script')} })();`,
+    `return (async () => { ${block('Find the saved report for the base commit', 'script')} })();`,
   );
   const outputs: Record<string, unknown> = {};
   let requests = 0;

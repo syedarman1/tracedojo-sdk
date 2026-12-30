@@ -26,7 +26,7 @@ from tracedojo.model import (
 from tracedojo.summary import workflow_summary
 
 HERE = Path(__file__).parent / "scripted"
-NOTE = "Baseline and candidate used different models; differences may come from the model, not the agent."
+NOTE = "The two reports used different models, so a difference may come from the model, not the agent."
 # Recorded from the JS SDK for tests/fixtures/scripted-model/workflow.json.
 FINGERPRINT = "b87e9b5888e4a72742aef7e7b503e6a46de84b3882e7ebabdece0e21d268f37e"
 SCRIPT = load_model_script(str(HERE / "model-script.json"))

@@ -59,11 +59,11 @@ The server's keys work: with a key, all three writes applied once.
 
 ## The pass that should not have been one
 
-The third row above is the useful one. With a probe that printed only the
-task's status, the same unkeyed update **passed**: the status was still "done".
+The third row above is the useful one. With a probe (the command that prints the
+data to compare) that showed only the task's status, the same unkeyed update **passed**: the status was still "done".
 The duplicate was a second row in the events table, which that probe never
-printed. The tester's conclusion was not to gate CI on the check until the
-probe covered both records and events.
+printed. The tester decided not to block merges on this check until the probe
+covered both records and events.
 
 Two changes in 0.10.0 come from this:
 

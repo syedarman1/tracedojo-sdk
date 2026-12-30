@@ -757,8 +757,8 @@ export async function runProxy(
     };
     if (baseline.status !== 'passed')
       batch.skippedReason = outcome.failedControls
-        ? `The no-fault control did not pass in ${outcome.failedControls.length + 1} attempts. Fault trials were skipped.`
-        : 'The no-fault control did not pass. Fault trials were skipped.';
+        ? `The agent failed ${outcome.failedControls.length + 1} times with no fault, so the fault trials were skipped.`
+        : 'The run with no fault (the control) did not pass, so the fault trials were skipped.';
     else
       outer: for (const scenario of config.scenarios)
         for (let i = 0; i < trials; i++) {
@@ -771,7 +771,7 @@ export async function runProxy(
             report = await runTrial(scenario);
           } catch {
             batch.skippedReason =
-              'The state reset or probe failed. Completed evidence was preserved.';
+              'Your state reset or probe command failed. Finished trials were saved.';
             break outer;
           }
           if (report === 'state_mismatch') {
@@ -787,7 +787,7 @@ export async function runProxy(
             !unreachedFault(report)
           ) {
             batch.skippedReason =
-              'Stopped after an interrupted or inconclusive trial. Completed evidence was preserved.';
+              'Stopped because a trial was interrupted or could not be judged. Finished trials were saved.';
             break outer;
           }
         }

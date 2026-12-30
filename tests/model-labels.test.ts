@@ -23,7 +23,7 @@ import { uploadWorkflowReports } from '../packages/sdk/src/upload.js';
 const LABEL =
   "Model: scripted stand-in. This tests your agent's code, not a real model's judgment.";
 const NOTE =
-  'Baseline and candidate used different models; differences may come from the model, not the agent.';
+  'The two reports used different models, so a difference may come from the model, not the agent.';
 const UNUSED =
   'The agent never called the scripted model. Point its model client at OPENAI_BASE_URL or ANTHROPIC_BASE_URL.';
 const cli = resolve('packages/sdk/dist/cli.js');

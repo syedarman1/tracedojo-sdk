@@ -47,7 +47,7 @@ export function sanitizeJson(input: unknown): Json {
       );
       if (new Set(entries.map(([key]) => key)).size !== entries.length)
         throw new Error(
-          'Redaction would merge distinct fields. Remove private fields before export.',
+          'Hiding private data would make two different fields look the same. Remove private fields before export.',
         );
       return Object.fromEntries(entries);
     }

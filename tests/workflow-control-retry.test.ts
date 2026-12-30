@@ -92,7 +92,7 @@ test('a control that never passes stops after three attempts', async () => {
   assert.equal(batch.failedControls?.length, 2);
   assert.equal(batch.baseline.status, 'failed');
   assert.equal(batch.runs.length, 0);
-  assert.match(batch.skippedReason!, /in 3 attempts/);
+  assert.match(batch.skippedReason!, /failed 3 times/);
   assert.equal(workflowExitCode(batch), 3);
 });
 

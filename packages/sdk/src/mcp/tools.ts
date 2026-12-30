@@ -50,7 +50,7 @@ export const toolDefs: ToolDef[] = [
   {
     name: 'run_tests',
     description:
-      'Run the agent against a no-fault control and the chosen failure scenarios in a fresh process. Saves a new report and returns its path and a summary. Use the same scenarios and trials before and after a fix.',
+      'Run the agent once with no fault (the control), then through the chosen failure scenarios, in a new process. Saves a new report and returns its path and a summary. Use the same scenarios and trials before and after a fix.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -73,7 +73,7 @@ export const toolDefs: ToolDef[] = [
   {
     name: 'explain_failure',
     description:
-      'Explain the runs in a report that did not pass: the injected fault, the failed checks, what the agent saw, and what its tools actually changed. If every run passed, it counts the controls and shows the same evidence for each fault run.',
+      'Explain the runs in a report that did not pass: the fault TraceDojo caused, the failed checks, what the agent saw, and what its tools actually changed. If every run passed, it counts the control runs (no fault) and shows the same details for each fault run.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -159,7 +159,7 @@ test('planning respects tool and fault filters and leaves nothing out when it fi
   parseProxyConfig(plan.config);
   assert.throws(
     () => planProxyMatrix(proxyConfig({ b: { command: ['x'] } }), bookingTools, { tools: ['missing'] }),
-    /registered tool/,
+    /List each tool once/,
   );
 });
 

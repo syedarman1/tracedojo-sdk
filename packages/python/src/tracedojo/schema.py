@@ -562,7 +562,7 @@ def parse_workflow(value: object) -> dict[str, Any]:
     if len(set(ids)) != len(ids) or any(
         s["id"] == "baseline" or s["fault"]["type"] == "none" for s in workflow["scenarios"]
     ):
-        _fail("Scenario IDs must be unique and cannot use the reserved baseline.")
+        _fail("Scenario IDs must be unique, and \"baseline\" is reserved.")
     for scenario in workflow["scenarios"]:
         issue = scenario_check_issue(workflow["checks"], scenario)
         if issue:
@@ -1034,7 +1034,7 @@ def _check_report_consistency(report: dict[str, Any]) -> None:
         or report["metrics"]["mutations"] != sum(1 for e in events if e["kind"] == "mutation")
         or ("issue" not in report and "completion" not in report)
     ):
-        _fail("Report outcomes contradict their recorded evidence.")
+        _fail("This report's results do not match its recorded events.")
 
 
 def parse_batch(value: object) -> dict[str, Any]:
@@ -1082,7 +1082,7 @@ def parse_batch(value: object) -> dict[str, Any]:
         )
         or len(set(ids)) != len(ids)
     ):
-        _fail("Batch evidence is inconsistent.")
+        _fail("The runs in this report do not belong together.")
     return batch
 
 

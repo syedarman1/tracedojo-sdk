@@ -21,7 +21,7 @@ export function workflowSummary(batch: WorkflowBatch): string {
     `${escape(batch.baseline.workflow.title)} · ${escape(batch.baseline.agent.id)} (${escape(batch.baseline.agent.version)})`,
     '',
     ...(usedScriptedModel(batch) ? [escape(SCRIPTED_MODEL_LABEL), ''] : []),
-    `No-fault control: **${batch.baseline.status}**${batch.failedControls ? ` after ${batch.failedControls.length} failed attempt${batch.failedControls.length === 1 ? '' : 's'}` : ''}. Fault trials recorded: **${batch.runs.length}/${batch.planned}**.`,
+    `No fault (the control run): **${batch.baseline.status}**${batch.failedControls ? ` after ${batch.failedControls.length} failed attempt${batch.failedControls.length === 1 ? '' : 's'}` : ''}. Fault trials recorded: **${batch.runs.length}/${batch.planned}**.`,
     '',
     '| Scenario | Passed | Failed | Incomplete | Fault reached |',
     '| --- | ---: | ---: | ---: | ---: |',
@@ -53,10 +53,10 @@ export function workflowSummary(batch: WorkflowBatch): string {
     lines.push(
       `- ${escape(run.scenario.title)}: **${run.status}** (${run.id}).`,
     );
-    if (run.issue) lines.push(`  - Execution issue: ${run.issue}.`);
+    if (run.issue) lines.push(`  - Why it stopped: ${run.issue}.`);
     if (run.scenario.fault.type !== 'none' && !run.fault.triggered)
       lines.push(
-        '  - The configured fault was not reached; recovery is untested.',
+        '  - The agent never reached this fault, so its recovery was not tested.',
       );
     for (const check of run.assertions.filter((c) => !c.passed))
       lines.push(`  - ${escape(check.label)}: ${escape(check.detail)}`);
@@ -67,7 +67,7 @@ export function workflowSummary(batch: WorkflowBatch): string {
     );
   lines.push(
     '',
-    'Open the JSON report in TraceDojo to inspect tool calls, committed changes, and assertion evidence.',
+    'Open the JSON report in TraceDojo to see the tool calls, what changed, and why each check passed or failed.',
     'Counts describe these trials only; they are not a guarantee of production reliability.',
     '',
   );

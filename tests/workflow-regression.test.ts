@@ -58,7 +58,7 @@ test('regression gate detects new failures, permits existing failures and recogn
     );
   assert.equal(
     compareWorkflowBatches(broken, broken).reason,
-    'No new failures in matched trials. Existing failures may remain.',
+    'No new failures. Existing failures may remain.',
   );
   assert.match(comparisonSummary(regression), /Regressions found/);
   const noControl: WorkflowAdapter = {
