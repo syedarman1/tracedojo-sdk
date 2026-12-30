@@ -4,9 +4,9 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { boundedJson, stableJson, type Json } from '../schema.js';
+import { stableJson, type Json } from '../schema.js';
 import { expandRecord, type ProxyServer } from '../proxy/config.js';
-import { connectServer, describe, type McpClient, type Outcome } from './client.js';
+import { connectServer, describe, type Outcome } from './client.js';
 import { parseServerConfig, serverConfigError, type ServerConfig } from './config.js';
 import { openState } from './state.js';
 import {
