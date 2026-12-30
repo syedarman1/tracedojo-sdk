@@ -20,7 +20,7 @@ server (the program that provides the tools) apply it only once?
 No API key, no account. Node.js 22.23.1 or later.
 
 ```sh
-npx tracedojo@0.10.0 demo
+npx tracedojo@0.11.0 demo
 ```
 
 ```text
@@ -35,9 +35,9 @@ Both versions pass when nothing goes wrong. Scripted example; no model calls.
 The Python SDK lives in [`packages/python`](packages/python). It reads the same
 `workflow.json`, causes the same faults, and writes the same report format, so the
 dashboard, `compare`, and the pull request check accept reports from either language. It is
-on PyPI: `pip install tracedojo==0.10.0`, then run `tracedojo demo`, or run it without
-installing: `uvx tracedojo@0.10.0 demo`. Python 3.10 or later,
-with a LangGraph adapter (`pip install "tracedojo[langgraph]==0.10.0"`). The Python CLI has
+on PyPI: `pip install tracedojo==0.11.0`, then run `tracedojo demo`, or run it without
+installing: `uvx tracedojo@0.11.0 demo`. Python 3.10 or later,
+with a LangGraph adapter (`pip install "tracedojo[langgraph]==0.11.0"`). The Python CLI has
 `demo`, `explain`, `init`, `test`, `compare`, `model-stub`, and `upload`. Its
 `init` has two starters, booking (the default) and scripted-model; the service
 simulations, `matrix`, and `proxy` are JavaScript only. The MCP server checks
@@ -100,7 +100,7 @@ differs, such as `/charges has 2 items, the control had 1`.
 Then:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.10.0
+npm install --save-dev --save-exact @tracedojo/sdk@0.11.0
 npx tracedojo init            # starter adapter + workflow
 npx tracedojo test --trials 3
 ```
@@ -136,9 +136,9 @@ stdio or HTTP, with both the 2026-07-28 spec and the older `initialize`
 handshake. No model needed.
 
 ```sh
-npx tracedojo@0.10.0 server demo                   # bundled payments server, buggy then fixed
-npx tracedojo@0.10.0 server retry server.json      # your server, your data
-npx tracedojo@0.10.0 server scan -- npx -y @modelcontextprotocol/server-memory
+npx tracedojo@0.11.0 server demo                   # bundled payments server, buggy then fixed
+npx tracedojo@0.11.0 server retry server.json      # your server, your data
+npx tracedojo@0.11.0 server scan -- npx -y @modelcontextprotocol/server-memory
 ```
 
 `server retry` calls a write tool once, then again after a lost reply and after a
@@ -150,7 +150,7 @@ FAIL         retry charge lost reply
 ```
 
 If TraceDojo has no way to read your data, the result is inconclusive, never a pass.
-From 0.10.0, `tracedojo server init -- <your server command>` writes
+From 0.11.0, `tracedojo server init -- <your server command>` writes
 `server.json` from the tools your server lists, and a server on SQLite needs no
 scripts: `"state": { "sqlite": "app.db" }` restores and reads every table.
 
@@ -174,7 +174,7 @@ Payment providers can send the same webhook twice, or an old one last. Does your
 app add the credits twice, or bring a canceled plan back?
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk
+npm install --save-dev --save-exact @tracedojo/sdk@0.11.0
 npx tracedojo webhook demo                 # bundled credits app, buggy then fixed
 npx tracedojo webhook retry webhook.json   # your app, your database
 ```
@@ -192,7 +192,7 @@ Webhooks signatures are built in. Needs 0.11.0 or later. See
 ## Gate pull requests
 
 ```sh
-npx tracedojo@0.10.0 init --ci
+npx tracedojo@0.11.0 init --ci
 ```
 
 Generates a GitHub workflow that runs your tests on every PR, compares the results
@@ -204,8 +204,8 @@ also available.
 ## Use with Claude Code or Cursor
 
 ```sh
-claude mcp add tracedojo -- npx -y tracedojo@0.10.0 mcp
-npx tracedojo@0.10.0 skill
+claude mcp add tracedojo -- npx -y tracedojo@0.11.0 mcp
+npx tracedojo@0.11.0 skill
 ```
 
 `tracedojo mcp` gives a coding agent five tools for the tests in the current
@@ -219,8 +219,8 @@ See the [setup guide](docs/WORKFLOWS.md#use-with-claude-code-or-cursor).
 ## Start from a production trace
 
 ```sh
-npx tracedojo@0.10.0 replay trace.json              # does the trace play back?
-npx tracedojo@0.10.0 import trace.json --out imported-dojo
+npx tracedojo@0.11.0 replay trace.json              # does the trace play back?
+npx tracedojo@0.11.0 import trace.json --out imported-dojo
 ```
 
 Reads LangSmith exports, OpenTelemetry traces (OTLP JSON with GenAI or

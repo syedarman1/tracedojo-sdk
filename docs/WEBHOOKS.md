@@ -15,8 +15,8 @@ time. It needs 0.11.0 or later, Node.js 22.23.1 or later, and no Stripe account.
 ## See it first
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk
-npx tracedojo webhook demo
+npm install --save-dev --save-exact @tracedojo/sdk@0.11.0
+npx tracedojo@0.11.0 webhook demo
 ```
 
 A small app sells 100 credits. The buggy one fails and the fixed one passes:
@@ -53,7 +53,7 @@ FAIL         buy 100 credits: sent twice
 4. Run it:
 
 ```sh
-npx tracedojo webhook retry webhook.json
+npx tracedojo@0.11.0 webhook retry webhook.json
 ```
 
 `${NAME}` is read from your environment. Add `--out report.json` to save the

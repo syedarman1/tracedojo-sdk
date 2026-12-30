@@ -21,8 +21,10 @@ function scrub(value: string): string {
       /\b(password|api[_-]?key|access[_-]?token|refresh[_-]?token|secret)\s*[:=]\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s,;}]+)/gi,
       '$1="[REDACTED]"',
     )
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, (address) =>
-      /@(?:[a-z0-9.-]+\.)?(?:example(?:\.(?:com|net|org))?|invalid|test|localhost)$/i.test(address)
+    // Matching the whole run of characters, with or without a domain after it,
+    // keeps this fast. An address-only pattern starts again from every character.
+    .replace(/[A-Z0-9._%+-]+(@[A-Z0-9.-]+\.[A-Z]{2,})?/gi, (address, domain?: string) =>
+      !domain || /@(?:[a-z0-9.-]+\.)?(?:example(?:\.(?:com|net|org))?|invalid|test|localhost)$/i.test(address)
         ? address
         : 'redacted@private.invalid',
     );

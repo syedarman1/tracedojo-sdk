@@ -6,6 +6,7 @@
 /** Docs a newcomer reads first. Paths are relative to the repository root. */
 export const NEWCOMER_DOCS = [
   'docs/WORKFLOWS.md',
+  'docs/WEBHOOKS.md',
   'README.md',
   'packages/sdk/README.md',
   'packages/python/README.md',

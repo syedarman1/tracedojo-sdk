@@ -29,7 +29,9 @@ _ASSIGNMENT = re.compile(
     rf"(?:\"[^\"\n]*\"|'[^'\n]*'|[^{_S},;}}]+)",
     _FLAGS,
 )
-_EMAIL = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", _FLAGS)
+# Matching the whole run of characters, with or without a domain after it, keeps
+# this fast. An address-only pattern starts again from every character.
+_EMAIL = re.compile(r"[A-Z0-9._%+-]+(@[A-Z0-9.-]+\.[A-Z]{2,})?", _FLAGS)
 _RESERVED_EMAIL = re.compile(r"@(?:[a-z0-9.-]+\.)?(?:example(?:\.(?:com|net|org))?|invalid|test|localhost)\Z", _FLAGS)
 _PRIVATE_KEY = re.compile(r"authorization|password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token", _FLAGS)
 
@@ -39,7 +41,9 @@ def _scrub(value: str) -> str:
     value = _BEARER.sub("Bearer [REDACTED]", value)
     value = _ASSIGNMENT.sub(lambda m: f'{m.group(1)}="[REDACTED]"', value)
     return _EMAIL.sub(
-        lambda m: m.group() if _RESERVED_EMAIL.search(m.group()) else "redacted@private.invalid",
+        lambda m: m.group()
+        if not m.group(1) or _RESERVED_EMAIL.search(m.group())
+        else "redacted@private.invalid",
         value,
     )
 
