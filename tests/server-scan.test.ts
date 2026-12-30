@@ -188,7 +188,7 @@ test('scan passes write tools on the fixed server with a probe', async () => {
 });
 
 test('scan flags accepted bad input and a hang', async () => {
-  const { dir, file } = await scratch();
+  const { dir } = await scratch();
   try {
     // Declare a schema the server does not enforce: the fixture ignores maximum.
     const script = join(dir, 'lenient.mjs');

@@ -93,7 +93,7 @@ test('server report prints input, reply and reason for every case', () => {
 test('tracedojo server rejects an unknown subcommand', async () => {
   const run = (args: string[]) =>
     new Promise<{ code: number | null; out: string }>((done) => {
-      const child = execFile(process.execPath, [resolve('packages/sdk/dist/cli.js'), ...args], (error, stdout, stderr) =>
+      const child = execFile(process.execPath, [resolve('packages/sdk/dist/cli.js'), ...args], (_error, stdout, stderr) =>
         done({ code: child.exitCode, out: stdout + stderr }),
       );
     });

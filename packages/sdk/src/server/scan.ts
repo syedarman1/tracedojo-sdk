@@ -3,7 +3,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { boundedJson, type Json } from '../schema.js';
+import type { Json } from '../schema.js';
 import { openState } from './state.js';
 import { expandRecord } from '../proxy/config.js';
 import { connectServer, describe, MODERN_ERRORS, type McpClient, type Outcome, type Tool } from './client.js';

@@ -41,15 +41,6 @@ What it does, in `scripts/journey.mjs`:
 If you change a command, a flag, an exit code, or the starter, update the docs in
 the same pull request, or the journey fails.
 
-### Known failures
-
-`KNOWN_FAILURES` at the top of `scripts/journey.mjs` lists product bugs or
-pending decisions that are being handled elsewhere, each tied to its finding. Their
-checks are reported as `xfail` and do not fail the run. An entry that no check hits
-in a run is stale: the journey fails and tells you to remove it. So each known
-failure counts as a real failure again as soon as its fix lands. `JOURNEY_STRICT=1 npm run journey` fails on known failures too. Use it to
-check a release candidate.
-
 `JOURNEY_KEEP=1` keeps the temporary folders so you can inspect the installed
 packages and reports.
 

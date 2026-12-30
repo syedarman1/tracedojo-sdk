@@ -179,7 +179,6 @@ export const modelWorlds = [
   },
 ];
 
-/** Every id `init --template` accepts. */
 /** Plain-English names for each starter's final-state checks. */
 const STATE_LABELS: Record<string, string> = {
   "payments.balanceCents": "Balance is 1500 cents after one charge",
@@ -194,6 +193,7 @@ const STATE_LABELS: Record<string, string> = {
   "webhooks.creditedCents": "Credited exactly 500 cents",
 };
 
+/** Every id `init --template` accepts. */
 export const templateWorlds = [
   ...starterWorlds,
   ...modelWorlds,

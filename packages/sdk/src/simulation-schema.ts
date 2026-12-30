@@ -40,7 +40,7 @@ const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const collectionName = z.union([ident, z.strictObject({ $: z.string().min(1) })]);
 export type CollectionRef = string | { $: string };
 
-export const OPERATORS = [
+const OPERATORS = [
   '$',
   '$literal',
   '$add',
@@ -116,7 +116,7 @@ const objectInput: z.ZodType<Extract<InputSchema, { type: 'object' }>> =
       additionalProperties: z.literal(false),
     }),
   );
-export const inputSchema: z.ZodType<InputSchema> = z.lazy(() =>
+const inputSchema: z.ZodType<InputSchema> = z.lazy(() =>
   z.union([
     objectInput,
     z.strictObject({
@@ -170,7 +170,7 @@ export type Step =
   | { return: Json };
 
 const steps: z.ZodType<Step[]> = z.lazy(() => z.array(step).min(1).max(100));
-export const step: z.ZodType<Step> = z.lazy(() =>
+const step: z.ZodType<Step> = z.lazy(() =>
   z.union([
     z.strictObject({ let: safeKeys(expr) }),
     z.strictObject({ require: expr, error: name }),
@@ -248,12 +248,11 @@ const scriptStep = z.strictObject({
     .optional(),
   until: z.strictObject({ path: pointer, equals: z.json() }).optional(),
 });
-export const scriptSchema = z.strictObject({
+const scriptSchema = z.strictObject({
   steps: z.array(scriptStep).min(1).max(20),
   output: z.json().optional(),
   message: text,
 });
-export type Script = z.infer<typeof scriptSchema>;
 
 export const simulationSchema = z.strictObject({
   schemaVersion: z.literal('simulation/1'),
@@ -284,7 +283,6 @@ export const simulationSchema = z.strictObject({
 });
 export type SimulationSpec = z.infer<typeof simulationSchema>;
 export type ToolDefinition = z.infer<typeof toolDefinition>;
-export type ErrorDefinition = z.infer<typeof errorDefinition>;
 
 const WRITE_STEPS = ['insert', 'update', 'updateWhere', 'deleteWhere'];
 
