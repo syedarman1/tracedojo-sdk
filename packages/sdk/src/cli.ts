@@ -24,6 +24,7 @@ import {
 import { sanitizeWorkflowBatch } from "./privacy.js";
 import { parseProxyConfig } from "./proxy/config.js";
 import { importTrace, traceFormats, type TraceFormat } from "./traces.js";
+import { checkResult, uploadCheckResult } from "./check-upload.js";
 import { uploadMessage, uploadWorkflowReports } from "./upload.js";
 import { createStarter, modelStarterNeeds, packageResolves } from "./starter.js";
 import { workflowSummary } from "./summary.js";
@@ -434,14 +435,18 @@ async function main() {
       Object.keys(values).some((key) => !["url", "project"].includes(key))
     )
       throw new Error("upload takes one report file and --url/--project.");
-    const receipt = await uploadWorkflowReports(
-      await readJson(resolve(positionals[1]!)),
-      {
-        url: values.url ?? process.env.TRACEDOJO_URL ?? "",
-        project: values.project ?? process.env.TRACEDOJO_PROJECT_ID ?? "",
-        token: process.env.TRACEDOJO_UPLOAD_TOKEN ?? "",
-      },
-    );
+    const report = await readJson(resolve(positionals[1]!));
+    const destination = {
+      url: values.url ?? process.env.TRACEDOJO_URL ?? "",
+      project: values.project ?? process.env.TRACEDOJO_PROJECT_ID ?? "",
+      token: process.env.TRACEDOJO_UPLOAD_TOKEN ?? "",
+    };
+    const check = checkResult(report);
+    if (check) {
+      console.log(await uploadCheckResult(check, destination));
+      return;
+    }
+    const receipt = await uploadWorkflowReports(report, destination);
     console.log(uploadMessage(receipt));
     return;
   }

@@ -4,11 +4,14 @@
 import { z } from 'zod';
 import { parseWorkflowReports } from './reports.js';
 
-export async function uploadWorkflowReports(
-  input: unknown,
-  options: { url: string; project: string; token: string },
-  send: typeof fetch = fetch,
-) {
+export interface UploadOptions {
+  url: string;
+  project: string;
+  token: string;
+}
+
+/** Checks where an upload goes before any of it is sent. */
+export function uploadEndpoint(options: UploadOptions): URL {
   const origin = new URL(options.url);
   if (
     !z.uuid().safeParse(options.project).success ||
@@ -30,8 +33,48 @@ export async function uploadWorkflowReports(
     throw new Error(
       'Use an HTTPS origin, or HTTP on localhost for development.',
     );
+  return new URL(`/api/projects/${options.project}/runs`, origin);
+}
+
+/** Sends one upload, trying again when the network or the server briefly fails. */
+export async function postUpload(
+  endpoint: URL,
+  token: string,
+  body: string,
+  send: typeof fetch,
+): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    let response: Response;
+    try {
+      response = await send(endpoint, {
+        method: 'POST',
+        redirect: 'error',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body,
+        signal: AbortSignal.timeout(30000),
+      });
+    } catch {
+      if (attempt < 2) continue;
+      throw new Error(
+        'Upload could not connect. The local report is preserved; retry safely.',
+      );
+    }
+    if (![408, 500, 502, 503, 504].includes(response.status) || attempt === 2)
+      return response;
+    await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
+  }
+}
+
+export async function uploadWorkflowReports(
+  input: unknown,
+  options: UploadOptions,
+  send: typeof fetch = fetch,
+) {
+  const endpoint = uploadEndpoint(options);
   const reports = parseWorkflowReports(input);
-  const endpoint = new URL(`/api/projects/${options.project}/runs`, origin);
   let inserted = 0;
   let duplicates = 0;
   for (let start = 0; start < reports.length; start += 21) {
@@ -45,63 +88,39 @@ export async function uploadWorkflowReports(
       throw new Error(
         'This upload exceeds 5 MB. Upload smaller report groups.',
       );
-    for (let attempt = 0; attempt < 3; attempt++) {
-      let response: Response;
-      try {
-        response = await send(endpoint, {
-          method: 'POST',
-          redirect: 'error',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${options.token}`,
-          },
-          body,
-          signal: AbortSignal.timeout(30000),
-        });
-      } catch {
-        if (attempt < 2) continue;
-        throw new Error(
-          'Upload could not connect. The local report is preserved; retry safely.',
-        );
-      }
-      if ([408, 500, 502, 503, 504].includes(response.status) && attempt < 2) {
-        await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
-        continue;
-      }
-      if (response.status === 400 && scripted)
-        throw new Error(
-          'Upload rejected (HTTP 400). This server does not support scripted-model reports yet. Upgrade TraceDojo on the server, or upload reports from a live model. The local report is preserved; retry safely.',
-        );
-      if (response.status !== 201)
-        throw new Error(
-          `Upload rejected (HTTP ${response.status}). Check your project, token, or quota. The local report is preserved; retry safely.`,
-        );
-      const receipt = z
-        .object({
-          inserted: z.number().int().nonnegative(),
-          duplicates: z.number().int().nonnegative(),
-          runIds: z.array(z.string()),
-        })
-        .safeParse(await response.json().catch(() => null));
-      if (
-        !receipt.success ||
-        receipt.data.inserted + receipt.data.duplicates !== chunk.length ||
-        receipt.data.runIds.length !== chunk.length ||
-        receipt.data.runIds.some((id, i) => id !== chunk[i]!.id)
-      )
-        throw new Error(
-          'Unexpected upload receipt. The local report is preserved; retry safely.',
-        );
-      inserted += receipt.data.inserted;
-      duplicates += receipt.data.duplicates;
-      break;
-    }
+    const response = await postUpload(endpoint, options.token, body, send);
+    if (response.status === 400 && scripted)
+      throw new Error(
+        'Upload rejected (HTTP 400). This server does not support scripted-model reports yet. Upgrade TraceDojo on the server, or upload reports from a live model. The local report is preserved; retry safely.',
+      );
+    if (response.status !== 201)
+      throw new Error(
+        `Upload rejected (HTTP ${response.status}). Check your project, token, or quota. The local report is preserved; retry safely.`,
+      );
+    const receipt = z
+      .object({
+        inserted: z.number().int().nonnegative(),
+        duplicates: z.number().int().nonnegative(),
+        runIds: z.array(z.string()),
+      })
+      .safeParse(await response.json().catch(() => null));
+    if (
+      !receipt.success ||
+      receipt.data.inserted + receipt.data.duplicates !== chunk.length ||
+      receipt.data.runIds.length !== chunk.length ||
+      receipt.data.runIds.some((id, i) => id !== chunk[i]!.id)
+    )
+      throw new Error(
+        'Unexpected upload receipt. The local report is preserved; retry safely.',
+      );
+    inserted += receipt.data.inserted;
+    duplicates += receipt.data.duplicates;
   }
   return {
     count: reports.length,
     inserted,
     duplicates,
-    url: new URL(`/projects/${options.project}/workflows`, origin).href,
+    url: new URL(`/projects/${options.project}/workflows`, options.url).href,
   };
 }
 
@@ -110,8 +129,8 @@ export function uploadMessage(receipt: {
   inserted: number;
   duplicates: number;
   url: string;
-}) {
-  const stored = `${receipt.inserted} new ${receipt.inserted === 1 ? 'report' : 'reports'}`;
+}, noun = 'report') {
+  const stored = `${receipt.inserted} new ${receipt.inserted === 1 ? noun : `${noun}s`}`;
   const counts = receipt.duplicates
     ? `${stored}, ${receipt.duplicates} already stored`
     : stored;
