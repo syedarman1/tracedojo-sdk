@@ -15,14 +15,9 @@
 //
 // No paid model calls and no publishing. npm still fetches the SDK's public
 // dependencies (zod) from the registry. Run with `npm run journey`.
-//
-// Known failures are product bugs other changes are fixing. Each one is detected
-// by the feature being absent, so the moment the feature ships its assertions run
-// strictly with no edit here. Set JOURNEY_STRICT=1 to fail on them anyway.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import {
-
   mkdir,
   mkdtemp,
   readdir,
@@ -36,19 +31,10 @@ import { join, relative, resolve } from 'node:path';
 import { NEWCOMER_COMMANDS, NEWCOMER_DOCS, readDoc } from './journey/docs.mjs';
 
 const repository = resolve(import.meta.dirname, '..');
-const strict = process.env.JOURNEY_STRICT === '1';
 const keep = process.env.JOURNEY_KEEP === '1';
 const started = Date.now();
 
-// Each known failure names the finding or decision it belongs to. Its assertions
-// are reported but do not fail the run. An entry that no check hits is stale and
-// fails the run, so each one goes strict the moment its fix lands: remove it then.
-const KNOWN_FAILURES = {
-};
-
 const failures = [];
-const knownHits = [];
-const timings = [];
 
 function log(message) {
   console.log(message);
@@ -56,26 +42,13 @@ function log(message) {
 
 /** Runs one named check; a failure is recorded and the journey continues. */
 async function check(name, fn) {
-  const t = Date.now();
-  const knownBefore = knownHits.length;
   try {
     await fn();
-    log(knownHits.length > knownBefore ? `  xfail ${name}` : `  ok    ${name}`);
+    log(`  ok    ${name}`);
   } catch (error) {
     failures.push({ name, error });
     log(`  FAIL  ${name}\n${indent(error.message ?? String(error))}`);
-  } finally {
-    timings.push({ name, ms: Date.now() - t });
   }
-}
-
-/** Marks a check as a known failure while `stillBroken` says the feature is absent. */
-function knownFailure(id, what) {
-  const known = KNOWN_FAILURES[id];
-  assert.ok(known, `Unknown known-failure id ${id}`);
-  if (strict) throw new Error(`${what}\n(${known.finding}; JOURNEY_STRICT=1)`);
-  knownHits.push({ id, what, ...known });
-  log(`  known ${what}\n        → ${known.finding}`);
 }
 
 function indent(text) {
@@ -709,20 +682,6 @@ async function main() {
     await journey(clisRef.js, versions, demoLines);
     await journey(clisRef.python, versions, demoLines);
     await serverJourney(clisRef.js, jsProject);
-
-    log('\nKnown failures');
-    await check('every KNOWN_FAILURES entry is still needed', async () => {
-      if (strict) return; // strict mode already failed every known failure
-      const hit = new Set(knownHits.map((h) => h.id));
-      const stale = Object.entries(KNOWN_FAILURES).filter(([id]) => !hit.has(id));
-      assert.equal(
-        stale.length,
-        0,
-        stale
-          .map(([id, k]) => `KNOWN_FAILURES['${id}'] was not hit this run: it is fixed (${k.finding}). Remove the entry from scripts/journey.mjs so its checks are strict.`)
-          .join('\n'),
-      );
-    });
   } catch (error) {
     failures.push({ name: 'setup', error });
     log(`  FAIL  setup\n${indent(error.stack ?? error.message)}`);
@@ -733,12 +692,6 @@ async function main() {
 
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   log(`\n${'-'.repeat(72)}`);
-  if (knownHits.length) {
-    log(`${new Set(knownHits.map((h) => h.id)).size} known failure(s), not failing this run (JOURNEY_STRICT=1 to enforce):`);
-    const byId = new Map();
-    for (const hit of knownHits) byId.set(hit.id, hit);
-    for (const hit of byId.values()) log(`  - ${hit.id}: ${hit.finding}`);
-  }
   if (failures.length) {
     log(`Journey FAILED in ${seconds}s: ${failures.length} check(s) failed.`);
     for (const { name } of failures) log(`  - ${name}`);
@@ -752,7 +705,6 @@ async function main() {
       `### Newcomer journey: ${failures.length ? 'failed' : 'passed'} in ${seconds}s`,
       '',
       ...failures.map(({ name, error }) => `- ❌ ${name}\n\n  \`\`\`\n${String(error.message).split('\n').slice(0, 12).join('\n')}\n  \`\`\``),
-      ...[...new Map(knownHits.map((h) => [h.id, h])).values()].map((h) => `- ⚠️ known failure \`${h.id}\`: ${h.finding}`),
     ];
     await writeFile(process.env.GITHUB_STEP_SUMMARY, `${lines.join('\n')}\n`, { flag: 'a' });
   }
