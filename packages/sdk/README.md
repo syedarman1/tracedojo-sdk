@@ -18,7 +18,7 @@ checks what actually changed in your app's data, not what the agent claimed.
 No API key, no account. Node.js 22.23.1 or later.
 
 ```sh
-npx tracedojo@0.10.0 demo
+npx tracedojo@0.11.0 demo
 ```
 
 ```text
@@ -85,7 +85,7 @@ differs, such as `/charges has 2 items, the control had 1`.
 Then:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.10.0
+npm install --save-dev --save-exact @tracedojo/sdk@0.11.0
 npx tracedojo init            # starter adapter + workflow
 npx tracedojo test --trials 3
 ```
@@ -109,7 +109,7 @@ Join two simulations with `+`. The template makes both write calls fail, checks 
 refund count, the Slack post count and the reaction, and runs as is:
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk@0.10.0
+npm install --save-dev --save-exact @tracedojo/sdk@0.11.0
 npx tracedojo init --template stripe+slack --out dojo
 npx tracedojo test --out .tracedojo/first-report.json
 ```
@@ -121,7 +121,7 @@ Then point `dojo/adapter.mjs` at your agent and run `test` again with a new
 ## Gate pull requests
 
 ```sh
-npx tracedojo@0.10.0 init --ci
+npx tracedojo@0.11.0 init --ci
 ```
 
 Generates a GitHub workflow that runs your tests on every PR, compares the results
@@ -138,9 +138,9 @@ stdio or HTTP, with both the 2026-07-28 spec and the older `initialize`
 handshake. No model needed.
 
 ```sh
-npx tracedojo@0.10.0 server demo                   # bundled payments server, buggy then fixed
-npx tracedojo@0.10.0 server retry server.json      # your server, your data
-npx tracedojo@0.10.0 server scan -- npx -y @modelcontextprotocol/server-memory
+npx tracedojo@0.11.0 server demo                   # bundled payments server, buggy then fixed
+npx tracedojo@0.11.0 server retry server.json      # your server, your data
+npx tracedojo@0.11.0 server scan -- npx -y @modelcontextprotocol/server-memory
 ```
 
 `server retry` calls a write tool once, then again after a lost reply and after a
@@ -152,7 +152,7 @@ FAIL         retry charge lost reply
 ```
 
 If TraceDojo has no way to read your data, the result is inconclusive, never a pass.
-From 0.10.0, `tracedojo server init -- <your server command>` writes
+From 0.11.0, `tracedojo server init -- <your server command>` writes
 `server.json` from the tools your server lists, and a server on SQLite needs no
 scripts: `"state": { "sqlite": "app.db" }` restores and reads every table.
 
@@ -176,7 +176,7 @@ Payment providers can send the same webhook twice, or an old one last. Does your
 app add the credits twice, or bring a canceled plan back?
 
 ```sh
-npm install --save-dev --save-exact @tracedojo/sdk
+npm install --save-dev --save-exact @tracedojo/sdk@0.11.0
 npx tracedojo webhook demo                 # bundled credits app, buggy then fixed
 npx tracedojo webhook retry webhook.json   # your app, your database
 ```
@@ -194,8 +194,8 @@ Webhooks signatures are built in. Needs 0.11.0 or later. See
 ## Start from a production trace
 
 ```sh
-npx tracedojo@0.10.0 replay trace.json              # does the trace play back?
-npx tracedojo@0.10.0 import trace.json --out imported-dojo
+npx tracedojo@0.11.0 replay trace.json              # does the trace play back?
+npx tracedojo@0.11.0 import trace.json --out imported-dojo
 ```
 
 Reads LangSmith exports, OpenTelemetry traces (OTLP JSON with GenAI or
