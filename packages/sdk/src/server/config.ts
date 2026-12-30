@@ -7,7 +7,7 @@ import { boundedJson } from '../schema.js';
 import { proxyServerSchema } from '../proxy/config.js';
 import { JSON_POINTER } from '../pointer.js';
 
-const name = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/);
+export const name = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/);
 /** MCP tool names allow dots and slashes, unlike report names. */
 const toolName = z.string().regex(/^[A-Za-z0-9_./-]{1,128}$/);
 const command = z.array(z.string().min(1).max(4000)).min(1).max(100);
@@ -19,7 +19,20 @@ const pointer = z
   .string()
   .max(500)
   .regex(JSON_POINTER, 'Use a JSON pointer such as /charges/0/id.');
-const pointers = z.array(pointer).min(1).max(100);
+export const pointers = z.array(pointer).min(1).max(100);
+
+/** A real state to restore and read: a SQLite file, or commands. */
+export const stateSchema = z
+  .strictObject({
+    sqlite: z.string().min(1).max(4000).optional(),
+    reset: command.optional(),
+    probe: command.optional(),
+    cwd,
+    env,
+  })
+  .refine((state) => !!state.sqlite !== !!state.probe && !(state.sqlite && state.reset), {
+    message: 'Give either sqlite, the path of a SQLite file, or probe and reset commands.',
+  });
 
 /** A server check: scan a server's tools with bad input, or check that retried writes apply once. */
 export const serverConfigSchema = z.strictObject({
@@ -33,18 +46,7 @@ export const serverConfigSchema = z.strictObject({
    * The server's real state: a SQLite file TraceDojo restores and reads itself,
    * or commands that restore and print it.
    */
-  state: z
-    .strictObject({
-      sqlite: z.string().min(1).max(4000).optional(),
-      reset: command.optional(),
-      probe: command.optional(),
-      cwd,
-      env,
-    })
-    .refine((state) => !!state.sqlite !== !!state.probe && !(state.sqlite && state.reset), {
-      message: 'Give either sqlite, the path of a SQLite file, or probe and reset commands.',
-    })
-    .optional(),
+  state: stateSchema.optional(),
   /** Send invalid input to write tools too. Only for a sandbox you declare. */
   allowWrites: z.boolean().default(false),
   /** How long each request may take before it counts as a hang. */

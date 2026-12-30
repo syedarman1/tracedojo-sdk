@@ -27,7 +27,7 @@ const isObject = (value: unknown): value is JsonObject =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
 /** The state a config describes: commands, a SQLite file, or none. */
-export function openState(config: ServerConfig, baseDir: string): ServerState | undefined {
+export function openState(config: Pick<ServerConfig, 'state'>, baseDir: string): ServerState | undefined {
   const state = config.state;
   if (!state) return undefined;
   const dir = resolve(baseDir, state.cwd ?? '.');
