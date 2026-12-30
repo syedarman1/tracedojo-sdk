@@ -242,7 +242,6 @@ def test_ignoring_a_timeout_and_claiming_success_fails_the_built_in_check():
 
 def test_one_failed_control_attempt_no_longer_skips_every_fault_trial():
     runs = {"n": 0}
-    args = {"customerId": "customer_7", "slot": "slot_42", "operationKey": "k"}
 
     async def flaky(context):
         runs["n"] += 1
