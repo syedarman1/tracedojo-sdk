@@ -64,6 +64,25 @@ Exit codes: 0 every case passed, 1 any failed, 2 bad config, 3 nothing failed bu
 something could not be judged. To run it in CI, start your app first and then run
 the same command.
 
+## Save results and get alerts
+
+On a Solo or Team plan, TraceDojo keeps each result and posts to Slack or your
+own URL when a case that was fine starts failing. The check itself stays free.
+
+```sh
+npx tracedojo@0.11.0 webhook retry webhook.json --out webhook-result.json
+npx tracedojo@0.11.0 upload webhook-result.json --url https://tracedojo.com --project PROJECT_ID
+```
+
+Set `TRACEDOJO_UPLOAD_TOKEN` to an upload token from the project's settings. In
+CI, let the upload run even when the check fails, or the failure is never saved.
+On GitHub Actions that is `if: always()` on the upload step.
+
+Only each case's name, verdict and reason are uploaded. Your database rows and
+the events you sent stay in the local file. A reason does name the values that
+were wrong, such as `credits was 100`. The same `upload` command takes a report
+from `server scan` or `server retry`.
+
 ## What it sends
 
 Every case starts from a fresh reset, and is compared with one normal delivery.

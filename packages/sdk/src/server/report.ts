@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Syed Arman
 
+import { randomUUID } from 'node:crypto';
 import { mkdir, open, unlink } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import type { Json } from '../schema.js';
@@ -86,7 +87,7 @@ export function formatServerReport(report: ServerReport): string {
 
 /** A reserved --out file: written once with save(), or removed with release() if the check never finished. */
 export interface ReservedOut {
-  save(report: unknown): Promise<void>;
+  save(report: object): Promise<void>;
   release(): Promise<void>;
 }
 
@@ -110,7 +111,9 @@ export async function reserveOut(out: string | undefined): Promise<ReservedOut |
   let done = false;
   return {
     async save(report) {
-      await file.writeFile(`${JSON.stringify(report, null, 2)}\n`);
+      // The ID tells two runs with the same results apart once they are uploaded.
+      const run = { id: randomUUID(), createdAt: new Date().toISOString() };
+      await file.writeFile(`${JSON.stringify({ ...report, run }, null, 2)}\n`);
       await file.close();
       done = true;
     },
