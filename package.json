@@ -21,9 +21,9 @@
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "0.137.0",
-    "@langchain/core": "1.5.4",
+    "@langchain/core": "1.5.7",
     "@types/node": "22.20.8",
-    "openai": "7.74.0",
+    "openai": "7.82.1",
     "tsx": "4.23.16",
     "typescript": "6.0.3"
   },
